@@ -1,0 +1,187 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { createMemorySource } from "../data/memory-source";
+import type { DataSource } from "../data/source";
+import { installmentOf, loanPosition, quote, scheduleOf } from "../domain/credit";
+import { addMonths, toDay } from "../domain/dates";
+import { isValidCuit, isValidPlate } from "../domain/validation";
+import { createPlatform, type NewOperation, type Platform } from "./platform";
+
+const NOW = new Date("2026-12-23T12:00:00");
+let ds: DataSource;
+let api: Platform;
+
+const request = (patch: Partial<NewOperation> = {}): NewOperation => ({
+  type: "compra",
+  currency: "USD",
+  vehicleValue: 10_000,
+  amount: 4_000,
+  term: 9,
+  clientType: "particular",
+  vehicle: { brand: "Fiat", model: "Cronos", year: 2022, plate: "af 123 cd" },
+  dealerId: "d-norte",
+  client: { name: "Lucía Ferreyra", cuit: "", email: "lucia.ferreyra@example.com", phone: "+54 9 11 5550-0101" },
+  ...patch,
+});
+
+beforeEach(() => {
+  ds = createMemorySource(NOW);
+  api = createPlatform(ds, () => NOW);
+});
+
+async function luciaRequest(patch: Partial<NewOperation> = {}) {
+  const lucia = (await ds.users.get("u-lucia"))!;
+  const input = request(patch);
+  return { ...input, client: { ...input.client, cuit: lucia.cuit! } };
+}
+
+describe("cálculo", () => {
+  // Valores tomados del cotizador de plataenmano.com.ar.
+  it.each([
+    [4_000, 3.5, 3, 1_428],
+    [4_000, 3.5, 9, 526],
+    [4_000, 3.5, 15, 347],
+    [6_000, 3.5, 9, 789],
+    [4_000_000, 7.5, 9, 627_069],
+    [4_000_000, 7.5, 15, 453_149],
+  ])("cuota de %i al %f%% en %i meses", (amount, rate, term, expected) => {
+    expect(Math.round(installmentOf(amount, rate, term))).toBe(expected);
+  });
+
+  it("clasifica por porcentaje financiado", async () => {
+    const settings = (await ds.settings.get("general"))!;
+    const at = (amount: number) =>
+      quote({ currency: "USD", amount, vehicleValue: 10_000, term: 9 }, settings).status;
+    expect([at(4_000), at(4_001), at(8_000), at(8_001)]).toEqual([
+      "automatica", "evaluacion", "evaluacion", "excede",
+    ]);
+  });
+
+  it("el cronograma cancela el capital y respeta fin de mes", () => {
+    const rows = scheduleOf(4_000, 3.5, 9, NOW);
+    expect(rows.reduce((sum, r) => sum + r.capital, 0)).toBeCloseTo(4_000, 4);
+    expect(toDay(addMonths(new Date("2027-01-31T12:00:00"), 1))).toBe("2027-02-28");
+  });
+});
+
+describe("datos de ejemplo", () => {
+  it("usa CUIT y patentes válidos y sin repetir", async () => {
+    const cuits = [...(await ds.users.list()), ...(await ds.dealers.list())].flatMap((r) => r.cuit ?? []);
+    expect(cuits.filter((c) => !isValidCuit(c))).toEqual([]);
+    expect(new Set(cuits).size).toBe(cuits.length);
+    const plates = (await ds.operations.list()).flatMap((o) => o.vehicle.plate ?? []);
+    expect(plates.filter((p) => !isValidPlate(p))).toEqual([]);
+  });
+
+  it("incluye exactamente un crédito en mora", async () => {
+    const ops = (await ds.operations.list()).filter((o) => o.releasedAt);
+    expect(ops.filter((o) => loanPosition(o, NOW).overdue.length > 0).map((o) => o.code)).toEqual(["PM-1002"]);
+  });
+});
+
+describe("circuito completo", () => {
+  it("va de la solicitud al dinero liberado, sin saltear controles", async () => {
+    const op = await api.createOperation("u-lucia", await luciaRequest({ amount: 6_000 }));
+    expect(op).toMatchObject({ code: "PM-1017", status: "en_revision", vehicle: { plate: "AF123CD" } });
+    const pay = "2027-01-10";
+
+    await expect(api.approve("u-ana", op.id, pay)).rejects.toThrow("tomá la operación");
+    await api.takeOperation("u-ana", op.id);
+    await expect(api.takeOperation("u-tomas", op.id)).rejects.toThrow("Otro asesor");
+    await expect(api.approve("u-ana", op.id, pay)).rejects.toThrow("BCRA");
+    await api.checkBureau("u-ana", op.id);
+    await expect(api.adjustTerms("u-ana", op.id, { amount: 8_500, term: 9 })).rejects.toThrow("80%");
+    await api.adjustTerms("u-ana", op.id, { amount: 5_000, term: 12 });
+    await api.approve("u-ana", op.id, pay);
+    await expect(api.adjustTerms("u-ana", op.id, { amount: 6_000, term: 12 })).rejects.toThrow("revisión");
+    await api.requestDocuments("u-ana", op.id);
+    await expect(api.startRegistration("u-ana", op.id)).rejects.toThrow("Faltan verificar 7");
+
+    const file = new File(["x"], "doc.pdf", { type: "application/pdf" });
+    const docs = (await ds.documents.list()).filter((d) => d.operationId === op.id);
+    for (const doc of docs) {
+      await api.uploadDocument("u-lucia", doc.id, file);
+      await expect(api.verifyDocument("u-lucia", doc.id)).rejects.toThrow("Solo el asesor");
+      await api.verifyDocument("u-ana", doc.id);
+    }
+    await api.startRegistration("u-ana", op.id);
+    await expect(api.release("u-ana", op.id)).rejects.toThrow("prenda inscripta");
+    await api.confirmRegistration("u-ana", op.id, "RP-1234");
+    await api.release("u-ana", op.id);
+    expect(await ds.operations.get(op.id)).toMatchObject({
+      status: "liberada", amount: 5_000, requestedAmount: 6_000, term: 12, payoutDate: "2026-12-23",
+    });
+    await expect(api.goBack("u-ana", op.id)).rejects.toThrow("volver atrás");
+  });
+
+  it("rechaza con motivo y permite reabrir", async () => {
+    await expect(api.reject("u-ana", "op-1013", "no")).rejects.toThrow("motivo");
+    await api.reject("u-ana", "op-1013", "Los ingresos no alcanzan para la cuota.");
+    expect((await ds.operations.get("op-1013"))!.status).toBe("rechazada");
+    await api.goBack("u-ana", "op-1013");
+    expect(await ds.operations.get("op-1013")).toMatchObject({ status: "en_revision", rejectionReason: null });
+  });
+});
+
+describe("solicitudes", () => {
+  it("valida montos, patente y archivos", async () => {
+    await expect(api.createOperation("u-lucia", await luciaRequest({ amount: 9_000 }))).rejects.toThrow("80%");
+    await expect(
+      api.createOperation("u-lucia", await luciaRequest({ type: "garantia", vehicle: { brand: "Fiat", model: "Uno", year: 2015, plate: null } })),
+    ).rejects.toThrow("patente");
+    const html = new File(["x"], "x.html", { type: "text/html" });
+    await expect(api.createOperation("u-lucia", await luciaRequest({ files: { dni: html } }))).rejects.toThrow("PDF");
+    expect(await ds.operations.list()).toHaveLength(16);
+  });
+
+  it("la concesionaria reutiliza al cliente existente sin pisar sus datos", async () => {
+    const input = await luciaRequest();
+    const op = await api.createOperation("u-norte", { ...input, dealerId: "d-costa", client: { ...input.client, phone: "11 0000 0000" } });
+    expect(op).toMatchObject({ clientId: "u-lucia", dealerId: "d-norte" });
+    expect((await ds.users.get("u-lucia"))!.phone).toBe("+54 9 11 5550-0101");
+  });
+
+  it("solo cancela quien la pidió, durante la revisión, y borra todo lo asociado", async () => {
+    await expect(api.cancelOperation("u-lucia", "op-1014")).rejects.toThrow("quien la pidió");
+    await expect(api.cancelOperation("u-lucia", "op-1011")).rejects.toThrow("asesor");
+    const op = await api.createOperation("u-lucia", await luciaRequest());
+    await api.cancelOperation("u-lucia", op.id);
+    expect((await ds.documents.list()).filter((d) => d.operationId === op.id)).toEqual([]);
+    expect(await ds.operations.get(op.id)).toBeNull();
+  });
+});
+
+describe("admin", () => {
+  it("bloquea a otros roles", async () => {
+    await expect(api.deleteUser("u-ana", "u-lucia")).rejects.toThrow("Tu rol");
+    await expect(api.takeOperation("u-lucia", "op-1014")).rejects.toThrow("Tu rol");
+  });
+
+  it("al suspender a un asesor, sus operaciones abiertas vuelven a la cola", async () => {
+    await api.setUserActive("u-admin", "u-tomas", false);
+    expect((await ds.operations.get("op-1009"))!.advisorId).toBeNull();
+    expect((await ds.operations.get("op-1002"))!.advisorId).toBe("u-tomas");
+    await expect(api.takeOperation("u-tomas", "op-1014")).rejects.toThrow("activo");
+    await api.takeOperation("u-ana", "op-1009");
+  });
+
+  it("da de alta, edita y elimina concesionarias con su usuario", async () => {
+    const input = { name: "Sur Autos", cuit: "30-99002000-0", city: "Lanús", email: "sur@example.com", phone: "11 5550 0300" };
+    const base = "3099002000";
+    const cuit = Array.from({ length: 10 }, (_, d) => base + d).find(isValidCuit)!;
+    await expect(api.createDealer("u-admin", { ...input, cuit: base + ((Number(cuit[10]) + 1) % 10) }, "Rita Gómez")).rejects.toThrow("CUIT");
+    const dealer = await api.createDealer("u-admin", { ...input, cuit }, "Rita Gómez");
+    expect((await ds.users.list()).find((u) => u.dealerId === dealer.id)?.name).toBe("Rita Gómez");
+    await api.updateDealer("u-admin", dealer.id, { ...input, cuit, city: "Avellaneda" });
+    await api.deleteDealer("u-admin", dealer.id);
+    expect((await ds.users.list()).some((u) => u.dealerId === dealer.id)).toBe(false);
+    await expect(api.deleteDealer("u-admin", "d-norte")).rejects.toThrow("suspenderla");
+  });
+
+  it("cambiar la tasa no toca los créditos existentes", async () => {
+    const settings = (await ds.settings.get("general"))!;
+    await expect(api.updateSettings("u-admin", { ...settings, autoLtv: 90 })).rejects.toThrow("tope automático");
+    await api.updateSettings("u-admin", { ...settings, rates: { ARS: 9, USD: 4 }, terms: [12, 6, 6] });
+    expect((await ds.settings.get("general"))!.terms).toEqual([6, 12]);
+    expect((await ds.operations.get("op-1013"))!.monthlyRate).toBe(3.5);
+  });
+});

@@ -1,0 +1,575 @@
+import type { DataSource } from "../data/source";
+import { SETTINGS_ID } from "../data/source";
+import { quote } from "../domain/credit";
+import { addBusinessDays, toDay } from "../domain/dates";
+import { DOCUMENTS, documentKindsFor, isOpen, previousStage, STATUS } from "../domain/pipeline";
+import type {
+  ClientType,
+  Currency,
+  Dealer,
+  DocumentKind,
+  Operation,
+  OperationStatus,
+  OperationType,
+  Role,
+  Settings,
+  User,
+  Vehicle,
+} from "../domain/types";
+import {
+  isValidCuit,
+  isValidEmail,
+  isValidPhone,
+  isValidPlate,
+  normalizeCuit,
+  normalizePlate,
+} from "../domain/validation";
+
+/** Error de una regla de negocio. El mensaje se muestra tal cual en pantalla. */
+export class RuleError extends Error {}
+
+function ensure(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new RuleError(message);
+}
+
+export const FILE_TYPES = ["application/pdf", "image/jpeg", "image/png"];
+export const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+export interface NewOperation {
+  type: OperationType;
+  currency: Currency;
+  vehicleValue: number | null;
+  amount: number | null;
+  term: number | null;
+  clientType: ClientType;
+  vehicle: Vehicle;
+  dealerId: string | null;
+  client: { name: string; cuit: string; email: string; phone: string };
+  files?: Partial<Record<DocumentKind, File>>;
+}
+
+export type UserInput = Pick<User, "role" | "name" | "email" | "phone" | "dealerId"> & {
+  cuit: string | null;
+  clientType: ClientType | null;
+};
+export type DealerInput = Pick<Dealer, "name" | "cuit" | "city" | "email" | "phone">;
+
+/** Casos de uso. Cada uno valida rol, pertenencia y etapa antes de escribir. */
+export function createPlatform(ds: DataSource, clock: () => Date = () => new Date()) {
+  const iso = () => clock().toISOString();
+
+  async function actorOf(id: string, ...roles: Role[]): Promise<User> {
+    const actor = await ds.users.get(id);
+    ensure(actor?.active, "Tu usuario no está activo.");
+    ensure(roles.includes(actor.role), "Tu rol no permite hacer esto.");
+    return actor;
+  }
+
+  async function operationOf(id: string): Promise<Operation> {
+    const op = await ds.operations.get(id);
+    ensure(op, "La operación ya no existe.");
+    return op;
+  }
+
+  /** Asesor activo que tiene asignada la operación. */
+  async function assigned(actorId: string, operationId: string) {
+    const actor = await actorOf(actorId, "asesor");
+    const op = await operationOf(operationId);
+    ensure(op.advisorId === actor.id, "Primero tomá la operación para poder gestionarla.");
+    return { actor, op };
+  }
+
+  async function settingsOf(): Promise<Settings> {
+    const settings = await ds.settings.get(SETTINGS_ID);
+    ensure(settings, "Faltan los parámetros del negocio.");
+    return settings;
+  }
+
+  const log = (
+    operationId: string,
+    actorId: string,
+    message: string,
+    options: { status?: OperationStatus; internal?: boolean } = {},
+  ) =>
+    ds.events.create({
+      operationId,
+      actorId,
+      message,
+      status: options.status ?? null,
+      internal: options.internal ?? false,
+      createdAt: iso(),
+    });
+
+  async function moveTo(op: Operation, actor: User, status: OperationStatus, patch: Partial<Operation> = {}) {
+    await ds.operations.update(op.id, { ...patch, status, updatedAt: iso() });
+    await log(op.id, actor.id, STATUS[status].label, { status });
+  }
+
+  function checkVehicle(vehicle: Vehicle, plateRequired: boolean): Vehicle {
+    ensure(vehicle.brand.trim() && vehicle.model.trim(), "Completá la marca y el modelo del auto.");
+    const maxYear = clock().getFullYear() + 1;
+    ensure(
+      Number.isInteger(vehicle.year) && vehicle.year >= 1990 && vehicle.year <= maxYear,
+      `El año tiene que estar entre 1990 y ${maxYear}.`,
+    );
+    const plate = vehicle.plate ? normalizePlate(vehicle.plate) : null;
+    ensure(plate || !plateRequired, "Ingresá la patente del auto.");
+    ensure(!plate || isValidPlate(plate), "La patente no es válida. Ejemplos: AB123CD o ABC123.");
+    return { brand: vehicle.brand.trim(), model: vehicle.model.trim(), year: vehicle.year, plate };
+  }
+
+  function checkContact(input: { name: string; email: string; phone: string }) {
+    ensure(input.name.trim().length >= 3, "Ingresá el nombre completo.");
+    ensure(isValidEmail(input.email), "El email no es válido.");
+    ensure(isValidPhone(input.phone), "El teléfono no es válido.");
+    return { name: input.name.trim(), email: input.email.trim().toLowerCase(), phone: input.phone.trim() };
+  }
+
+  async function checkUnique(input: { email: string; cuit: string | null }, exceptId?: string) {
+    const others = (await ds.users.list()).filter((u) => u.id !== exceptId);
+    ensure(!others.some((u) => u.email === input.email), "Ya hay un usuario con ese email.");
+    ensure(!input.cuit || !others.some((u) => u.cuit === input.cuit), "Ya hay un usuario con ese CUIT.");
+  }
+
+  function checkFile(file: File) {
+    ensure(FILE_TYPES.includes(file.type), "Subí un PDF, JPG o PNG.");
+    ensure(file.size <= MAX_FILE_SIZE, "El archivo supera los 10 MB.");
+  }
+
+  function checkAmounts(input: Parameters<typeof quote>[0], settings: Settings) {
+    const result = quote(input, settings);
+    ensure(result.status !== "incompleta", "Completá el valor del auto, el monto y el plazo.");
+    ensure(result.status !== "excede", `Financiamos hasta el ${settings.maxLtv}% del valor del auto.`);
+    return result;
+  }
+
+  async function removeOperation(id: string) {
+    const documents = (await ds.documents.list()).filter((d) => d.operationId === id);
+    const events = (await ds.events.list()).filter((e) => e.operationId === id);
+    for (const doc of documents) {
+      if (doc.fileUrl) await ds.files.remove(doc.fileUrl);
+      await ds.documents.remove(doc.id);
+    }
+    for (const event of events) await ds.events.remove(event.id);
+    await ds.operations.remove(id);
+  }
+
+  async function documentOf(actorId: string, documentId: string) {
+    const actor = await actorOf(actorId, "cliente", "asesor");
+    const doc = await ds.documents.get(documentId);
+    ensure(doc, "El documento ya no existe.");
+    const op = await operationOf(doc.operationId);
+    ensure(
+      actor.role === "cliente" ? op.clientId === actor.id : op.advisorId === actor.id,
+      "No tenés acceso a esta operación.",
+    );
+    ensure(
+      ["en_revision", "aprobada", "documentacion"].includes(op.status),
+      "La documentación ya está cerrada en esta etapa.",
+    );
+    return { actor, doc, op };
+  }
+
+  const platform = {
+    /* ---------- Solicitudes ---------- */
+
+    async createOperation(actorId: string, input: NewOperation): Promise<Operation> {
+      const actor = await actorOf(actorId, "cliente", "concesionaria");
+      const settings = await settingsOf();
+      const isDealer = actor.role === "concesionaria";
+      ensure(!isDealer || input.type === "compra", "La concesionaria solo puede financiar compras.");
+      ensure(settings.currencies.includes(input.currency), "Esa moneda no está disponible.");
+      ensure(input.term && settings.terms.includes(input.term), "Elegí un plazo disponible.");
+      checkAmounts(input, settings);
+      const vehicle = checkVehicle(input.vehicle, input.type === "garantia");
+      const contact = checkContact(input.client);
+      const cuit = normalizeCuit(input.client.cuit);
+      ensure(isValidCuit(cuit), "El CUIT no es válido. Revisá los 11 números.");
+      const files = Object.entries(input.files ?? {}) as [DocumentKind, File][];
+      files.forEach(([, file]) => checkFile(file));
+
+      const dealerId = isDealer ? actor.dealerId : input.type === "compra" ? input.dealerId : null;
+      if (dealerId) {
+        const dealer = await ds.dealers.get(dealerId);
+        ensure(dealer?.active, "Esa concesionaria no está activa.");
+      }
+
+      let clientId = actor.id;
+      if (isDealer) {
+        const existing = (await ds.users.list()).find((u) => u.cuit === cuit);
+        if (existing) {
+          ensure(existing.role === "cliente" && existing.active, "Ese CUIT no puede pedir un crédito. Contactá a un asesor.");
+          clientId = existing.id;
+        } else {
+          await checkUnique({ email: contact.email, cuit });
+          const created = await ds.users.create({
+            ...contact,
+            role: "cliente",
+            cuit,
+            clientType: input.clientType,
+            dealerId: null,
+            active: true,
+            createdAt: iso(),
+          });
+          clientId = created.id;
+        }
+      } else {
+        await checkUnique({ email: contact.email, cuit }, actor.id);
+        await ds.users.update(actor.id, { ...contact, cuit, clientType: input.clientType });
+      }
+
+      const codes = (await ds.operations.list()).map((op) => Number(op.code.slice(3)));
+      const op = await ds.operations.create({
+        code: `PM-${Math.max(1000, ...codes) + 1}`,
+        type: input.type,
+        currency: input.currency,
+        vehicleValue: input.vehicleValue!,
+        requestedAmount: input.amount!,
+        amount: input.amount!,
+        term: input.term,
+        monthlyRate: settings.rates[input.currency],
+        clientType: input.clientType,
+        vehicle,
+        clientId,
+        dealerId,
+        advisorId: null,
+        status: "en_revision",
+        rejectionReason: null,
+        bureauCheckedAt: null,
+        registryNumber: null,
+        payoutDate: null,
+        approvedAt: null,
+        releasedAt: null,
+        paidInstallments: 0,
+        createdBy: actor.id,
+        createdAt: iso(),
+        updatedAt: iso(),
+      });
+      for (const kind of documentKindsFor(op.type)) {
+        const file = input.files?.[kind];
+        const stored = file ? await ds.files.upload(file) : null;
+        await ds.documents.create({
+          operationId: op.id,
+          kind,
+          status: stored ? "cargado" : "pendiente",
+          fileName: stored?.name ?? null,
+          fileSize: stored?.size ?? null,
+          fileUrl: stored?.url ?? null,
+          note: null,
+          updatedAt: stored ? iso() : null,
+        });
+      }
+      await log(op.id, actor.id, "Solicitud recibida", { status: "en_revision" });
+      return op;
+    },
+
+    async updateVehicle(actorId: string, id: string, input: { vehicle: Vehicle; vehicleValue: number }) {
+      const actor = await actorOf(actorId, "concesionaria", "asesor");
+      const op = await operationOf(id);
+      ensure(
+        actor.role === "asesor" ? op.advisorId === actor.id : op.dealerId === actor.dealerId,
+        "No tenés acceso a esta operación.",
+      );
+      ensure(["en_revision", "aprobada", "documentacion"].includes(op.status), "La prenda ya está en trámite: el auto no se puede cambiar.");
+      ensure(input.vehicleValue === op.vehicleValue || op.status === "en_revision", "El valor del auto solo se cambia durante la revisión.");
+      const vehicle = checkVehicle(input.vehicle, op.type === "garantia");
+      checkAmounts({ ...op, vehicleValue: input.vehicleValue }, await settingsOf());
+      await ds.operations.update(id, { vehicle, vehicleValue: input.vehicleValue, updatedAt: iso() });
+      await log(id, actor.id, "Datos del auto actualizados");
+    },
+
+    async cancelOperation(actorId: string, id: string) {
+      const actor = await actorOf(actorId, "cliente", "concesionaria", "admin");
+      const op = await operationOf(id);
+      if (actor.role === "admin") {
+        ensure(op.status !== "liberada", "No se puede eliminar un crédito con el dinero liberado.");
+      } else {
+        ensure(actor.role === "cliente" ? op.clientId === actor.id : op.createdBy === actor.id, "Solo puede cancelarla quien la pidió.");
+        ensure(op.status === "en_revision", "Ya no se puede cancelar desde acá. Hablá con tu asesor.");
+      }
+      await removeOperation(id);
+    },
+
+    /* ---------- Asesor ---------- */
+
+    async takeOperation(actorId: string, id: string) {
+      const actor = await actorOf(actorId, "asesor");
+      const op = await operationOf(id);
+      ensure(!op.advisorId, "Otro asesor ya tomó esta operación.");
+      ensure(isOpen(op.status), "La operación ya está cerrada.");
+      await ds.operations.update(id, { advisorId: actor.id, updatedAt: iso() });
+      await log(id, actor.id, `${actor.name} tomó la operación`);
+    },
+
+    async checkBureau(actorId: string, id: string) {
+      const { actor, op } = await assigned(actorId, id);
+      await ds.operations.update(op.id, { bureauCheckedAt: iso() });
+      await log(op.id, actor.id, "Situación en el BCRA consultada", { internal: true });
+    },
+
+    async adjustTerms(actorId: string, id: string, input: { amount: number; term: number }) {
+      const { actor, op } = await assigned(actorId, id);
+      const settings = await settingsOf();
+      ensure(op.status === "en_revision", "El monto solo se ajusta durante la revisión.");
+      ensure(settings.terms.includes(input.term) || input.term === op.term, "Elegí un plazo disponible.");
+      checkAmounts({ ...op, ...input }, settings);
+      await ds.operations.update(op.id, { ...input, updatedAt: iso() });
+      await log(op.id, actor.id, "Monto y plazo ajustados");
+    },
+
+    async approve(actorId: string, id: string, payoutDate: string) {
+      const { actor, op } = await assigned(actorId, id);
+      ensure(op.status === "en_revision", "Esta solicitud ya fue resuelta.");
+      ensure(op.bureauCheckedAt, "Antes de aprobar, consultá la situación en el BCRA.");
+      checkAmounts(op, await settingsOf());
+      ensure(payoutDate >= toDay(clock()), "La fecha estimada de pago no puede ser anterior a hoy.");
+      await moveTo(op, actor, "aprobada", { payoutDate, approvedAt: iso(), rejectionReason: null });
+    },
+
+    async reject(actorId: string, id: string, reason: string) {
+      const { actor, op } = await assigned(actorId, id);
+      ensure(op.status === "en_revision", "Esta solicitud ya fue resuelta.");
+      ensure(reason.trim().length >= 10, "Contale al cliente el motivo, con al menos 10 letras.");
+      await moveTo(op, actor, "rechazada", { rejectionReason: reason.trim() });
+    },
+
+    async setPayoutDate(actorId: string, id: string, payoutDate: string) {
+      const { actor, op } = await assigned(actorId, id);
+      ensure(op.approvedAt && isOpen(op.status), "La fecha se cambia entre la aprobación y el pago.");
+      ensure(payoutDate >= toDay(clock()), "La fecha estimada de pago no puede ser anterior a hoy.");
+      await ds.operations.update(op.id, { payoutDate, updatedAt: iso() });
+      await log(op.id, actor.id, "Fecha estimada de pago actualizada");
+    },
+
+    async requestDocuments(actorId: string, id: string) {
+      const { actor, op } = await assigned(actorId, id);
+      ensure(op.status === "aprobada", "La operación tiene que estar aprobada.");
+      await moveTo(op, actor, "documentacion");
+    },
+
+    async startRegistration(actorId: string, id: string) {
+      const { actor, op } = await assigned(actorId, id);
+      ensure(op.status === "documentacion", "La operación tiene que estar en documentación.");
+      const docs = (await ds.documents.list()).filter((d) => d.operationId === id);
+      const missing = docs.filter((d) => d.status !== "verificado").length;
+      ensure(!missing, `${missing === 1 ? "Falta verificar 1 documento" : `Faltan verificar ${missing} documentos`}.`);
+      ensure(op.vehicle.plate, "Falta cargar la patente del auto.");
+      await moveTo(op, actor, "prenda_en_inscripcion");
+    },
+
+    async confirmRegistration(actorId: string, id: string, registryNumber: string) {
+      const { actor, op } = await assigned(actorId, id);
+      ensure(op.status === "prenda_en_inscripcion", "La prenda tiene que estar en inscripción.");
+      ensure(registryNumber.trim().length >= 4, "Ingresá el número de inscripción de la prenda.");
+      await moveTo(op, actor, "prenda_inscripta", { registryNumber: registryNumber.trim() });
+    },
+
+    async release(actorId: string, id: string) {
+      const { actor, op } = await assigned(actorId, id);
+      ensure(op.status === "prenda_inscripta" && op.registryNumber, "El dinero se libera recién con la prenda inscripta.");
+      await moveTo(op, actor, "liberada", { releasedAt: iso(), payoutDate: toDay(clock()) });
+    },
+
+    async goBack(actorId: string, id: string) {
+      const { actor, op } = await assigned(actorId, id);
+      const target = previousStage(op.status);
+      ensure(target, "Esta operación no puede volver atrás.");
+      const patch: Partial<Operation> =
+        target === "en_revision"
+          ? { approvedAt: null, payoutDate: null, rejectionReason: null }
+          : target === "prenda_en_inscripcion"
+            ? { registryNumber: null }
+            : {};
+      await ds.operations.update(op.id, { ...patch, status: target, updatedAt: iso() });
+      await log(op.id, actor.id, `Volvió a ${STATUS[target].label.toLowerCase()}`, { status: target });
+    },
+
+    /* ---------- Documentos ---------- */
+
+    async uploadDocument(actorId: string, documentId: string, file: File) {
+      const { actor, doc, op } = await documentOf(actorId, documentId);
+      ensure(doc.status !== "verificado", "Este documento ya está verificado.");
+      checkFile(file);
+      const stored = await ds.files.upload(file);
+      if (doc.fileUrl) await ds.files.remove(doc.fileUrl);
+      await ds.documents.update(doc.id, {
+        status: "cargado",
+        fileName: stored.name,
+        fileSize: stored.size,
+        fileUrl: stored.url,
+        note: null,
+        updatedAt: iso(),
+      });
+      await log(op.id, actor.id, `${DOCUMENTS[doc.kind].label}: archivo cargado`);
+    },
+
+    async removeDocumentFile(actorId: string, documentId: string) {
+      const { actor, doc, op } = await documentOf(actorId, documentId);
+      ensure(doc.status !== "pendiente", "No hay ningún archivo para quitar.");
+      ensure(doc.status !== "verificado" || actor.role === "asesor", "Este documento ya está verificado.");
+      if (doc.fileUrl) await ds.files.remove(doc.fileUrl);
+      await ds.documents.update(doc.id, {
+        status: "pendiente",
+        fileName: null,
+        fileSize: null,
+        fileUrl: null,
+        note: null,
+        updatedAt: iso(),
+      });
+      await log(op.id, actor.id, `${DOCUMENTS[doc.kind].label}: archivo quitado`);
+    },
+
+    async verifyDocument(actorId: string, documentId: string) {
+      const { actor, doc, op } = await documentOf(actorId, documentId);
+      ensure(actor.role === "asesor", "Solo el asesor verifica documentos.");
+      ensure(doc.fileName, "Todavía no hay un archivo para verificar.");
+      await ds.documents.update(doc.id, { status: "verificado", note: null, updatedAt: iso() });
+      await log(op.id, actor.id, `${DOCUMENTS[doc.kind].label}: verificado`);
+    },
+
+    async observeDocument(actorId: string, documentId: string, note: string) {
+      const { actor, doc, op } = await documentOf(actorId, documentId);
+      ensure(actor.role === "asesor", "Solo el asesor observa documentos.");
+      ensure(doc.fileName, "Todavía no hay un archivo para observar.");
+      ensure(note.trim().length >= 5, "Explicá qué hay que corregir.");
+      await ds.documents.update(doc.id, { status: "observado", note: note.trim(), updatedAt: iso() });
+      await log(op.id, actor.id, `${DOCUMENTS[doc.kind].label}: hay que corregirlo`);
+    },
+
+    /* ---------- Admin ---------- */
+
+    async saveUser(actorId: string, input: UserInput, id?: string): Promise<User> {
+      await actorOf(actorId, "admin");
+      const contact = checkContact(input);
+      const isClient = input.role === "cliente";
+      const cuit = isClient && input.cuit ? normalizeCuit(input.cuit) : null;
+      ensure(!isClient || (cuit && isValidCuit(cuit)), "El CUIT no es válido. Revisá los 11 números.");
+      ensure(input.role !== "concesionaria" || input.dealerId, "Elegí a qué concesionaria pertenece.");
+      await checkUnique({ email: contact.email, cuit }, id);
+      const row = {
+        ...contact,
+        role: input.role,
+        cuit,
+        clientType: isClient ? (input.clientType ?? "particular") : null,
+        dealerId: input.role === "concesionaria" ? input.dealerId : null,
+      };
+      if (!id) return ds.users.create({ ...row, active: true, createdAt: iso() });
+
+      const current = await ds.users.get(id);
+      ensure(current, "El usuario ya no existe.");
+      if (current.role !== input.role) {
+        ensure(id !== actorId, "No podés cambiar tu propio rol.");
+        const ops = await ds.operations.list();
+        ensure(
+          !ops.some((op) => [op.clientId, op.advisorId, op.createdBy].includes(id)),
+          "Tiene operaciones a su nombre: no se le puede cambiar el rol.",
+        );
+      }
+      return ds.users.update(id, row);
+    },
+
+    async setUserActive(actorId: string, id: string, active: boolean) {
+      await actorOf(actorId, "admin");
+      ensure(id !== actorId, "No podés suspender tu propio usuario.");
+      const user = await ds.users.get(id);
+      ensure(user, "El usuario ya no existe.");
+      await ds.users.update(id, { active });
+      if (active || user.role !== "asesor") return;
+      for (const op of await ds.operations.list()) {
+        if (op.advisorId !== id || !isOpen(op.status)) continue;
+        await ds.operations.update(op.id, { advisorId: null, updatedAt: iso() });
+        await log(op.id, actorId, "La operación volvió a la cola");
+      }
+    },
+
+    async deleteUser(actorId: string, id: string) {
+      await actorOf(actorId, "admin");
+      ensure(id !== actorId, "No podés eliminar tu propio usuario.");
+      const [ops, events] = await Promise.all([ds.operations.list(), ds.events.list()]);
+      const used =
+        ops.some((op) => [op.clientId, op.advisorId, op.createdBy].includes(id)) ||
+        events.some((event) => event.actorId === id);
+      ensure(!used, "Tiene operaciones a su nombre. Podés suspenderlo para quitarle el acceso.");
+      await ds.users.remove(id);
+    },
+
+    /** Al dar de alta una concesionaria se crea también su primer usuario. */
+    async createDealer(actorId: string, input: DealerInput, contactName: string): Promise<Dealer> {
+      await actorOf(actorId, "admin");
+      const row = await checkDealer(input);
+      const contact = checkContact({ name: contactName, email: row.email, phone: row.phone });
+      await checkUnique({ email: contact.email, cuit: null });
+      const dealer = await ds.dealers.create({ ...row, active: true, createdAt: iso() });
+      await ds.users.create({
+        ...contact,
+        role: "concesionaria",
+        cuit: null,
+        clientType: null,
+        dealerId: dealer.id,
+        active: true,
+        createdAt: iso(),
+      });
+      return dealer;
+    },
+
+    async updateDealer(actorId: string, id: string, input: DealerInput) {
+      await actorOf(actorId, "admin");
+      return ds.dealers.update(id, await checkDealer(input, id));
+    },
+
+    async setDealerActive(actorId: string, id: string, active: boolean) {
+      await actorOf(actorId, "admin");
+      await ds.dealers.update(id, { active });
+      for (const user of await ds.users.list()) {
+        if (user.dealerId === id) await ds.users.update(user.id, { active });
+      }
+    },
+
+    async deleteDealer(actorId: string, id: string) {
+      await actorOf(actorId, "admin");
+      const ops = await ds.operations.list();
+      ensure(!ops.some((op) => op.dealerId === id), "Tiene operaciones a su nombre. Podés suspenderla para quitarle el acceso.");
+      for (const user of await ds.users.list()) {
+        if (user.dealerId === id) await ds.users.remove(user.id);
+      }
+      await ds.dealers.remove(id);
+    },
+
+    async updateSettings(actorId: string, input: Omit<Settings, "id">) {
+      await actorOf(actorId, "admin");
+      ensure(input.autoLtv > 0 && input.maxLtv <= 100, "Los topes tienen que estar entre 1% y 100%.");
+      ensure(input.autoLtv <= input.maxLtv, "El tope automático no puede superar al tope máximo.");
+      ensure(
+        Object.values(input.rates).every((r) => Number.isFinite(r) && r >= 0 && r <= 50),
+        "Las tasas tienen que estar entre 0% y 50% mensual.",
+      );
+      ensure(input.terms.length > 0, "Dejá al menos un plazo disponible.");
+      ensure(input.terms.every((t) => Number.isInteger(t) && t >= 1 && t <= 120), "Los plazos van de 1 a 120 meses.");
+      ensure(input.currencies.length > 0, "Dejá al menos una moneda disponible.");
+      ensure(isValidPhone(input.companyPhone), "El WhatsApp de la empresa no es válido.");
+      ensure(isValidEmail(input.companyEmail), "El email de la empresa no es válido.");
+      await ds.settings.update(SETTINGS_ID, {
+        ...input,
+        terms: [...new Set(input.terms)].sort((a, b) => a - b),
+      });
+    },
+
+    getBureauReport: (cuit: string) => ds.bureau.getByCuit(cuit),
+    suggestedPayoutDate: () => toDay(addBusinessDays(clock(), 10)),
+  };
+
+  async function checkDealer(input: DealerInput, exceptId?: string): Promise<DealerInput> {
+    ensure(input.name.trim().length >= 3, "Ingresá el nombre de la concesionaria.");
+    const cuit = normalizeCuit(input.cuit);
+    ensure(isValidCuit(cuit), "El CUIT no es válido. Revisá los 11 números.");
+    ensure(input.city.trim(), "Ingresá la localidad.");
+    const contact = checkContact(input);
+    const others = (await ds.dealers.list()).filter((d) => d.id !== exceptId);
+    ensure(!others.some((d) => d.cuit === cuit), "Ya hay una concesionaria con ese CUIT.");
+    return { ...contact, cuit, city: input.city.trim() };
+  }
+
+  return platform;
+}
+
+export type Platform = ReturnType<typeof createPlatform>;
