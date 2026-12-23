@@ -22,7 +22,7 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
         onClose();
       }}
       className={cx(
-        "m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-[20px] bg-white p-6 text-ink shadow-float sm:p-8",
+        "m-auto max-h-[calc(100dvh/var(--zoom,1)-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-[20px] bg-white p-6 text-ink shadow-float sm:p-8",
         wide ? "max-w-2xl" : "max-w-lg",
       )}
     >

@@ -40,7 +40,7 @@ export function OperationScreen() {
             <h1 className="mt-1.5 text-3xl leading-tight tracking-[-0.04em] sm:text-5xl">{vehicleName(op)} {op.vehicle.year}</h1>
             <p className="mt-2 text-white/70">{op.client.name}, {CLIENT_TYPES[op.clientType].toLowerCase()}</p>
           </div>
-          <div className="sm:text-right">
+          <div>
             <p className="text-white/70">Préstamo</p>
             <p className="text-3xl font-medium tracking-[-0.04em] sm:text-5xl">{money(op.amount, op.currency)}</p>
             <p className="mt-2 text-white/70">{op.term} cuotas de {money(installmentOf(op.amount, op.monthlyRate, op.term), op.currency)}</p>

@@ -64,6 +64,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Monitores grandes y televisores: agranda todo en proporción para leer de lejos. */
+@media (min-width: 1900px) {
+  body { --zoom: 1.2; zoom: var(--zoom); }
+}
+@media (min-width: 2500px) {
+  body { --zoom: 1.6; zoom: var(--zoom); }
+}
+@media (min-width: 3800px) {
+  body { --zoom: 2.4; zoom: var(--zoom); }
+}
+
 /* La ruta: avance de cada operación. */
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(8px); }
