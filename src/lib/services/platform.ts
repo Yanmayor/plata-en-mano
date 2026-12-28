@@ -178,6 +178,10 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
     return { actor, doc, op };
   }
 
+  /*
+   * Repetir una acción que ya está hecha no cambia nada ni suma un renglón al
+   * historial: por eso varias terminan antes cuando no hay diferencias.
+   */
   const platform = {
     /* ---------- Solicitudes ---------- */
 
@@ -288,6 +292,10 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       ensure(["en_revision", "aprobada", "documentacion"].includes(op.status), "La prenda ya está en trámite: el auto no se puede cambiar.");
       ensure(input.vehicleValue === op.vehicleValue || op.status === "en_revision", "El valor del auto solo se cambia durante la revisión.");
       const vehicle = checkVehicle(input.vehicle, op.type === "garantia");
+      const changed =
+        input.vehicleValue !== op.vehicleValue ||
+        (Object.keys(vehicle) as (keyof Vehicle)[]).some((key) => vehicle[key] !== op.vehicle[key]);
+      if (!changed) return;
       checkAmounts({ ...op, vehicleValue: input.vehicleValue }, await settingsOf());
       await ds.operations.update(id, { vehicle, vehicleValue: input.vehicleValue, updatedAt: iso() });
       await log(id, actor.id, "Datos del auto actualizados");
@@ -310,6 +318,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
     async takeOperation(actorId: string, id: string) {
       const actor = await actorOf(actorId, "asesor");
       const op = await operationOf(id);
+      if (op.advisorId === actor.id) return;
       ensure(!op.advisorId, "Otro asesor ya tomó esta operación.");
       ensure(isOpen(op.status), "La operación ya está cerrada.");
       await ds.operations.update(id, { advisorId: actor.id, updatedAt: iso() });
@@ -318,6 +327,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
 
     async checkBureau(actorId: string, id: string) {
       const { actor, op } = await assigned(actorId, id);
+      if (op.bureauCheckedAt) return;
       await ds.operations.update(op.id, { bureauCheckedAt: iso() });
       await log(op.id, actor.id, "Situación en el BCRA consultada", { internal: true });
     },
@@ -327,6 +337,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       const settings = await settingsOf();
       ensure(op.status === "en_revision", "El monto solo se ajusta durante la revisión.");
       ensure(settings.terms.includes(input.term) || input.term === op.term, "Elegí un plazo disponible.");
+      if (input.amount === op.amount && input.term === op.term) return;
       checkAmounts({ ...op, ...input }, settings);
       await ds.operations.update(op.id, { amount: input.amount, term: input.term, updatedAt: iso() });
       await log(op.id, actor.id, "Monto y plazo ajustados");
@@ -351,6 +362,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
     async setPayoutDate(actorId: string, id: string, payoutDate: string) {
       const { actor, op } = await assigned(actorId, id);
       ensure(op.approvedAt && isOpen(op.status), "La fecha se cambia entre la aprobación y el pago.");
+      if (payoutDate === op.payoutDate) return;
       ensure(payoutDate >= argentinaDay(clock()), "La fecha estimada de pago no puede ser anterior a hoy.");
       await ds.operations.update(op.id, { payoutDate, updatedAt: iso() });
       await log(op.id, actor.id, "Fecha estimada de pago actualizada");
@@ -438,6 +450,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       const { actor, doc, op } = await documentOf(actorId, documentId);
       ensure(actor.role === "asesor", "Solo el asesor verifica documentos.");
       ensure(doc.fileName, "Todavía no hay un archivo para verificar.");
+      if (doc.status === "verificado") return;
       await ds.documents.update(doc.id, { status: "verificado", note: null, updatedAt: iso() });
       await log(op.id, actor.id, `${DOCUMENTS[doc.kind].label}: verificado`);
     },
@@ -447,6 +460,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       ensure(actor.role === "asesor", "Solo el asesor observa documentos.");
       ensure(doc.fileName, "Todavía no hay un archivo para observar.");
       ensure(note.trim().length >= 5, "Explicá qué hay que corregir.");
+      if (doc.status === "observado" && doc.note === note.trim()) return;
       await ds.documents.update(doc.id, { status: "observado", note: note.trim(), updatedAt: iso() });
       await log(op.id, actor.id, `${DOCUMENTS[doc.kind].label}: hay que corregirlo`);
     },

@@ -122,6 +122,25 @@ describe("circuito completo", () => {
   });
 });
 
+it("repetir una acción no la vuelve a anotar en el historial", async () => {
+  const doc = (await ds.documents.list()).find((d) => d.operationId === "op-1013" && d.status === "cargado")!;
+  const op = (await ds.operations.get("op-1013"))!;
+  const twice: [string, () => Promise<unknown>][] = [
+    ["tomar", () => api.takeOperation("u-ana", "op-1014")],
+    ["consultar el BCRA", () => api.checkBureau("u-ana", "op-1013")],
+    ["ajustar el monto", () => api.adjustTerms("u-ana", "op-1013", { amount: 9_000, term: 12 })],
+    ["editar el auto", () => api.updateVehicle("u-ana", "op-1013", { vehicle: { ...op.vehicle, year: 2020 }, vehicleValue: op.vehicleValue })],
+    ["pedir una corrección", () => api.observeDocument("u-ana", doc.id, "No se lee el número.")],
+    ["verificar", () => api.verifyDocument("u-ana", doc.id)],
+  ];
+  for (const [name, action] of twice) {
+    const before = (await ds.events.list()).length;
+    await action();
+    await action();
+    expect((await ds.events.list()).length - before, name).toBe(1);
+  }
+});
+
 describe("solicitudes", () => {
   it("valida montos, patente y archivos", async () => {
     await expect(api.createOperation("u-lucia", await luciaRequest({ amount: 9_000 }))).rejects.toThrow("80%");

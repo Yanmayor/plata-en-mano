@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleAlert, CircleCheck } from "lucide-react";
+import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { refreshPlatform } from "@/app/(plataforma)/actions";
 import type { QuoteInput } from "@/lib/domain/credit";
@@ -18,7 +18,10 @@ interface PlatformContext {
   data: Snapshot;
   me: User;
   api: RemotePlatform;
-  /** Ejecuta una acción y avisa el resultado. Los datos nuevos llegan con la respuesta. */
+  /**
+   * Ejecuta una acción y avisa el resultado. Los datos nuevos llegan con la respuesta.
+   * De a una por vez: mientras se guarda, los demás clics no hacen nada.
+   */
   run<T>(action: () => Promise<T>, success?: string): Promise<{ ok: true; value: T } | { ok: false }>;
   draft: QuoteDraft;
   setDraft(draft: QuoteDraft): void;
@@ -104,8 +107,14 @@ export function PlatformProvider({ userId, initial, children, fallback }: {
     setToast({ id: toastId.current, text, error });
   }, []);
 
+  // La referencia frena el segundo clic al instante; el estado muestra el aviso.
+  const running = useRef(false);
+  const [saving, setSaving] = useState(false);
   const run = useCallback<PlatformContext["run"]>(
     async (action, success) => {
+      if (running.current) return { ok: false };
+      running.current = true;
+      setSaving(true);
       try {
         const value = await action();
         if (success) notify(success);
@@ -114,6 +123,9 @@ export function PlatformProvider({ userId, initial, children, fallback }: {
         if (!(error instanceof RuleError)) console.error(error);
         notify(error instanceof RuleError ? error.message : "No pudimos guardar el cambio. Probá de nuevo.", true);
         return { ok: false };
+      } finally {
+        running.current = false;
+        setSaving(false);
       }
     },
     [notify],
@@ -142,10 +154,15 @@ export function PlatformProvider({ userId, initial, children, fallback }: {
         // En la capa superior, para que se vea también sobre los diálogos abiertos.
         if (!el) return;
         if (el.matches(":popover-open")) el.hidePopover();
-        if (toast) el.showPopover();
+        if (toast || saving) el.showPopover();
       }} style={{ background: "none", border: 0, width: "auto", margin: 0, padding: 0, overflow: "visible", top: "auto" }}>
-        <div role={toast?.error ? "alert" : "status"}>
-          {toast && (
+        <div role={toast?.error && !saving ? "alert" : "status"}>
+          {saving ? (
+            <p className="toast flex items-center gap-2.5 rounded-control bg-ink px-4 py-3 text-sm text-white shadow-float">
+              <LoaderCircle className="size-4.5 shrink-0 animate-spin" aria-hidden />
+              Guardando…
+            </p>
+          ) : toast && (
             <p key={toast.id} className="toast flex max-w-md items-start gap-2.5 rounded-control bg-ink px-4 py-3 text-sm text-white shadow-float">
               {toast.error ? (
                 <CircleAlert className="mt-px size-4.5 shrink-0 text-[#ff8a80]" aria-hidden />
