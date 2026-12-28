@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, Facts } from "@/components/ui/display";
 import { Dialog, DialogForm } from "@/components/ui/dialog";
 import { Field, Input, Textarea } from "@/components/ui/form";
+import { addBusinessDays, toDay } from "@/lib/domain/dates";
 import { CLIENT_DOCUMENTS, previousStage, STATUS } from "@/lib/domain/pipeline";
 import { longDate, money } from "@/lib/format";
 import { ROLES } from "@/lib/roles";
@@ -24,7 +25,7 @@ export function NextStep({ op }: { op: OperationView }) {
   const close = () => setModal(null);
   const open = (next: Modal) => {
     setText("");
-    setDate(op.payoutDate ?? api.suggestedPayoutDate());
+    setDate(op.payoutDate ?? toDay(addBusinessDays(new Date(), 10)));
     setModal(next);
   };
   const finish = async (action: () => Promise<unknown>, message: string) => {

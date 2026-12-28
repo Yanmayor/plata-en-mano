@@ -1,18 +1,29 @@
 import type { Metadata } from "next";
-import { Logo } from "@/components/brand/logo";
-import { AccessForm } from "./access-form";
+import { Suspense } from "react";
+import { AccessCard } from "./access-card";
 
 export const metadata: Metadata = { title: "Ingresar" };
 
-export default function AccessPage() {
+const NOTICES: Record<string, string> = {
+  confirmado: "Tu email ya está confirmado. Ingresá con tu contraseña.",
+  vencido: "El enlace venció o ya se usó. Si no podés ingresar, creá la cuenta de nuevo para recibir otro.",
+};
+
+export default function SignInPage({ searchParams }: PageProps<"/ingresar">) {
   return (
-    <main className="mx-auto flex min-h-[80vh] max-w-[420px] flex-col justify-center px-4 py-10">
-      <Logo className="mb-8 h-11 w-auto self-center" />
-      <section className="rounded-card border border-line bg-white p-6 shadow-card sm:p-8">
-        <h1 className="text-2xl">Ingresá a la plataforma</h1>
-        <p className="mt-2 text-[15px] text-body">Escribí la contraseña para continuar.</p>
-        <AccessForm />
-      </section>
-    </main>
+    <AccessCard
+      mode="ingresar"
+      notice={
+        <Suspense>
+          <Notice params={searchParams} />
+        </Suspense>
+      }
+    />
   );
+}
+
+async function Notice({ params }: { params: PageProps<"/ingresar">["searchParams"] }) {
+  const { aviso } = await params;
+  const text = typeof aviso === "string" && Object.hasOwn(NOTICES, aviso) && NOTICES[aviso];
+  return text && <p role="status" className="mt-2 text-body">{text}</p>;
 }

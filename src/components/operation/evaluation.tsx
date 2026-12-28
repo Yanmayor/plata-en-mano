@@ -23,11 +23,11 @@ export function BureauCard({ op }: { op: OperationView }) {
   useEffect(() => {
     if (!checked) return;
     let alive = true;
-    api.getBureauReport(document).then((r) => alive && setReport(r));
+    api.getBureauReport(me.id, op.id).then((r) => alive && setReport(r)).catch(() => {});
     return () => {
       alive = false;
     };
-  }, [api, checked, document]);
+  }, [api, checked, me.id, op.id]);
 
   return (
     <Card title="Situación en el BCRA" action={<Badge tone="idle">Datos simulados</Badge>}>

@@ -1,13 +1,13 @@
 "use client";
 
 import { CircleAlert, CircleCheck } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { getDataSource } from "@/lib/data";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { refreshPlatform } from "@/app/(plataforma)/actions";
 import type { QuoteInput } from "@/lib/domain/credit";
 import type { ClientType, OperationType, User } from "@/lib/domain/types";
-import { roleFromPath } from "@/lib/roles";
+import { createRemotePlatform, type RemotePlatform } from "@/lib/remote-platform";
 import type { Snapshot } from "@/lib/selectors";
-import { createPlatform, RuleError, type Platform } from "@/lib/services/platform";
+import { RuleError } from "@/lib/services/platform";
 
 export interface QuoteDraft extends QuoteInput {
   type: OperationType;
@@ -17,10 +17,9 @@ export interface QuoteDraft extends QuoteInput {
 interface PlatformContext {
   data: Snapshot;
   me: User;
-  api: Platform;
-  /** Ejecuta una acción, refresca los datos y avisa el resultado. */
+  api: RemotePlatform;
+  /** Ejecuta una acción y avisa el resultado. Los datos nuevos llegan con la respuesta. */
   run<T>(action: () => Promise<T>, success?: string): Promise<{ ok: true; value: T } | { ok: false }>;
-  switchUser(id: string): void;
   draft: QuoteDraft;
   setDraft(draft: QuoteDraft): void;
 }
@@ -36,18 +35,10 @@ const EMPTY_DRAFT: QuoteDraft = {
 
 const Context = createContext<PlatformContext | null>(null);
 
-async function readSnapshot(): Promise<Snapshot> {
-  const ds = getDataSource();
-  const [users, dealers, operations, documents, events, settings] = await Promise.all([
-    ds.users.list(),
-    ds.dealers.list(),
-    ds.operations.list(),
-    ds.documents.list(),
-    ds.events.list(),
-    ds.settings.list(),
-  ]);
-  return { users, dealers, operations, documents, events, settings: settings[0], now: new Date() };
-}
+/** Al volver a la pestaña se buscan los cambios de los demás, si pasó este tiempo. */
+const STALE_MS = 10_000;
+
+const noSubscription = () => () => {};
 
 interface Toast {
   id: number;
@@ -55,31 +46,50 @@ interface Toast {
   error: boolean;
 }
 
-export function PlatformProvider({ children, fallback }: { children: React.ReactNode; fallback: React.ReactNode }) {
-  const [data, setData] = useState<Snapshot | null>(null);
-  const [userId, setUserId] = useState<string | null>(null);
+export function PlatformProvider({ userId, initial, children, fallback }: {
+  userId: string;
+  initial: Snapshot;
+  children: React.ReactNode;
+  fallback: React.ReactNode;
+}) {
+  const [data, setData] = useState(initial);
+  // Las fechas y horas se dibujan en el navegador, con la hora de la persona y no la del servidor.
+  const inBrowser = useSyncExternalStore(noSubscription, () => true, () => false);
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [toast, setToast] = useState<Toast | null>(null);
   const toastId = useRef(0);
-  const api = useMemo(() => createPlatform(getDataSource()), []);
+  const api = useMemo(() => createRemotePlatform(setData), []);
+
+  const updatedAt = useRef(0);
+  useEffect(() => {
+    updatedAt.current = Date.now();
+  }, [data.operations]);
 
   useEffect(() => {
-    let alive = true;
-    readSnapshot().then((snapshot) => {
-      if (!alive) return;
-      // Al entrar directo a una dirección, se arranca con el rol de esa pantalla.
-      const role = roleFromPath(window.location.pathname) ?? "admin";
-      setData(snapshot);
-      setUserId(snapshot.users.find((u) => u.role === role && u.active)!.id);
-    });
+    const refresh = async () => {
+      const before = updatedAt.current;
+      if (document.visibilityState !== "visible" || Date.now() - before < STALE_MS) return;
+      try {
+        const snapshot = await refreshPlatform();
+        // Sin sesión, al recargar se llega a la pantalla de ingreso.
+        if (!snapshot) return window.location.reload();
+        // Si en el medio se guardó algo, esa respuesta es más nueva.
+        if (updatedAt.current === before) setData(snapshot);
+      } catch {
+        // Sin conexión: se sigue con lo que hay y se reintenta la próxima vez.
+      }
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
-      alive = false;
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
 
   // Mantiene al día los "hace 5 min" de la cola.
   useEffect(() => {
-    const timer = setInterval(() => setData((d) => d && { ...d, now: new Date() }), 60_000);
+    const timer = setInterval(() => setData((d) => ({ ...d, now: new Date() })), 60_000);
     return () => clearInterval(timer);
   }, []);
 
@@ -98,7 +108,6 @@ export function PlatformProvider({ children, fallback }: { children: React.React
     async (action, success) => {
       try {
         const value = await action();
-        setData(await readSnapshot());
         if (success) notify(success);
         return { ok: true, value };
       } catch (error) {
@@ -110,22 +119,20 @@ export function PlatformProvider({ children, fallback }: { children: React.React
     [notify],
   );
 
-  const me = data?.users.find((u) => u.id === userId);
+  const me = data.users.find((u) => u.id === userId);
 
   // Si el admin quitó la moneda o el plazo elegidos, la cotización no los sigue ofreciendo.
-  const settings = data?.settings;
-  const currentDraft: QuoteDraft = settings
-    ? {
-        ...draft,
-        currency: settings.currencies.includes(draft.currency) ? draft.currency : settings.currencies[0],
-        term: draft.term !== null && settings.terms.includes(draft.term) ? draft.term : null,
-      }
-    : draft;
+  const { settings } = data;
+  const currentDraft: QuoteDraft = {
+    ...draft,
+    currency: settings.currencies.includes(draft.currency) ? draft.currency : settings.currencies[0],
+    term: draft.term !== null && settings.terms.includes(draft.term) ? draft.term : null,
+  };
 
   return (
     <>
-      {data && me ? (
-        <Context.Provider value={{ data, me, api, run, switchUser: setUserId, draft: currentDraft, setDraft }}>
+      {inBrowser && me ? (
+        <Context.Provider value={{ data, me, api, run, draft: currentDraft, setDraft }}>
           {children}
         </Context.Provider>
       ) : (

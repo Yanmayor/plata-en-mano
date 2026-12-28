@@ -86,8 +86,8 @@ function RequestForm({ onSent }: { onSent(): void }) {
               <Field label="CUIT o CUIL">
                 <Input inputMode="numeric" value={client.cuit} onChange={(e) => setClient({ ...client, cuit: e.target.value })} placeholder="20-12345678-9" />
               </Field>
-              <Field label="Email">
-                <Input type="email" autoComplete="email" value={client.email} onChange={(e) => setClient({ ...client, email: e.target.value })} />
+              <Field label="Email" hint="Es con el que ingresás.">
+                <Input type="email" value={client.email} disabled />
               </Field>
               <Field label="Celular">
                 <Input type="tel" autoComplete="tel" value={client.phone} onChange={(e) => setClient({ ...client, phone: e.target.value })} />

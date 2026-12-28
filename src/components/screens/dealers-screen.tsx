@@ -55,10 +55,10 @@ export function DealersScreen() {
         <DealerForm
           dealer={modal.dealer}
           onClose={close}
-          onSave={async (input, contact) => {
+          onSave={async (input, contact, password) => {
             const { dealer } = modal;
             const saved = await run<unknown>(
-              () => (dealer ? api.updateDealer(me.id, dealer.id, input) : api.createDealer(me.id, input, contact)),
+              () => (dealer ? api.updateDealer(me.id, dealer.id, input) : api.createDealer(me.id, input, contact, password)),
               dealer ? "Concesionaria actualizada." : "Concesionaria dada de alta.",
             );
             if (saved.ok) close();
@@ -83,17 +83,18 @@ export function DealersScreen() {
   );
 }
 
-function DealerForm({ dealer, onClose, onSave }: { dealer: Dealer | null; onClose(): void; onSave(input: DealerInput, contact: string): Promise<void> }) {
+function DealerForm({ dealer, onClose, onSave }: { dealer: Dealer | null; onClose(): void; onSave(input: DealerInput, contact: string, password: string): Promise<void> }) {
   const [form, setForm] = useState<DealerInput>(
     dealer ? { name: dealer.name, cuit: cuit(dealer.cuit), city: dealer.city, email: dealer.email, phone: dealer.phone } : { name: "", cuit: "", city: "", email: "", phone: "" },
   );
   const [contact, setContact] = useState("");
+  const [password, setPassword] = useState("");
   const input = (key: keyof DealerInput, label: string, props: React.ComponentProps<"input"> = {}) => (
     <Field label={label}><Input value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} {...props} /></Field>
   );
   return (
     <Dialog wide title={dealer ? "Editar concesionaria" : "Dar de alta una concesionaria"} onClose={onClose}>
-      <DialogForm submit={dealer ? "Guardar cambios" : "Dar de alta"} onClose={onClose} onSubmit={() => onSave(form, contact)}>
+      <DialogForm submit={dealer ? "Guardar cambios" : "Dar de alta"} onClose={onClose} onSubmit={() => onSave(form, contact, password)}>
         <div className="grid gap-5 sm:grid-cols-2">
           {input("name", "Nombre")}
           {input("cuit", "CUIT", { inputMode: "numeric", placeholder: "30-12345678-9" })}
@@ -101,7 +102,12 @@ function DealerForm({ dealer, onClose, onSave }: { dealer: Dealer | null; onClos
           {input("phone", "Celular", { type: "tel" })}
           {input("email", "Email", { type: "email" })}
           {!dealer && (
-            <Field label="Persona de contacto" hint="Se crea su usuario con este email."><Input value={contact} onChange={(e) => setContact(e.target.value)} /></Field>
+            <>
+              <Field label="Persona de contacto" hint="Se crea su usuario con este email."><Input value={contact} onChange={(e) => setContact(e.target.value)} /></Field>
+              <Field label="Contraseña inicial" hint="Al menos 8 caracteres.">
+                <Input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+              </Field>
+            </>
           )}
         </div>
       </DialogForm>

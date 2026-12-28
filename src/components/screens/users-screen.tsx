@@ -119,6 +119,12 @@ function UserForm({ user, role, onClose, onSave }: { user: User | null; role: Ro
           <Field label="Nombre"><Input value={form.name} onChange={(e) => set({ name: e.target.value })} /></Field>
           <Field label="Email"><Input type="email" value={form.email} onChange={(e) => set({ email: e.target.value })} /></Field>
           <Field label="Celular"><Input type="tel" value={form.phone} onChange={(e) => set({ phone: e.target.value })} /></Field>
+          <Field
+            label={user ? "Contraseña nueva" : "Contraseña inicial"}
+            hint={user ? "Dejala vacía para no cambiarla." : "Al menos 8 caracteres. Pasásela a la persona por un medio seguro."}
+          >
+            <Input type="password" autoComplete="new-password" value={form.password ?? ""} onChange={(e) => set({ password: e.target.value })} />
+          </Field>
           {form.role === "concesionaria" && (
             <Field label="Concesionaria">
               <Select value={form.dealerId ?? ""} onChange={(e) => set({ dealerId: e.target.value || null })}>

@@ -24,7 +24,7 @@ export function OperationScreen() {
   if (!op) {
     return (
       <Empty title="No encontramos esta operación" action={<ButtonLink href={ROLES[me.role].home}>Volver a mi inicio</ButtonLink>}>
-        Puede que se haya cancelado, que no sea tuya o que la página se haya recargado: por ahora los datos viven en memoria.
+        Puede que se haya cancelado o que no sea tuya.
       </Empty>
     );
   }

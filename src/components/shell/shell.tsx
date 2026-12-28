@@ -5,21 +5,20 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { Logo } from "@/components/brand/logo";
 import { usePlatform } from "@/components/platform-provider";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button";
 import { Empty } from "@/components/ui/display";
 import { cx } from "@/lib/format";
 import { roleFromPath, ROLES } from "@/lib/roles";
-import { RoleSwitcher } from "./role-switcher";
+import { UserMenu } from "./user-menu";
 
 const BAR = "mx-auto flex h-18 max-w-[1240px] items-center justify-between gap-4 px-4 sm:px-8";
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { data, me, switchUser } = usePlatform();
+  const { me } = usePlatform();
   const pathname = usePathname();
   const role = ROLES[me.role];
   const pathRole = roleFromPath(pathname);
   const other = pathRole && pathRole !== me.role ? pathRole : null;
-  const otherUser = other && data.users.find((u) => u.role === other && u.active);
 
   const nav = (className: string) => (
     <nav aria-label="Principal" className={className}>
@@ -50,7 +49,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <Logo className="h-9 w-auto" />
           </Link>
           {nav("hidden items-center gap-1 lg:flex")}
-          <RoleSwitcher />
+          <UserMenu />
         </div>
         {nav("flex gap-1 overflow-x-auto [scrollbar-width:none] px-4 pb-3 sm:px-8 lg:hidden")}
       </header>
@@ -58,16 +57,9 @@ export function Shell({ children }: { children: ReactNode }) {
         {other ? (
           <Empty
             title={`Esta pantalla es del rol ${ROLES[other].label}`}
-            action={
-              <div className="flex flex-wrap justify-center gap-3">
-                {otherUser && <Button onClick={() => switchUser(otherUser.id)}>Entrar como {ROLES[other].label}</Button>}
-                <ButtonLink href={role.home} variant="outline">
-                  Volver a mi inicio
-                </ButtonLink>
-              </div>
-            }
+            action={<ButtonLink href={role.home}>Volver a mi inicio</ButtonLink>}
           >
-            Ahora estás viendo la plataforma como {role.label}.
+            Ingresaste como {role.label}.
           </Empty>
         ) : (
           children
