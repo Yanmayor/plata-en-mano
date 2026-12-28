@@ -55,6 +55,7 @@ export function createSupabaseSource(db: SupabaseClient, folder: string): DataSo
   return {
     users: table(db, "profiles"),
     dealers: table(db, "dealers"),
+    dealerRates: table(db, "dealer_rates"),
     operations: table(db, "operations"),
     documents: table(db, "documents"),
     events: table(db, "events"),

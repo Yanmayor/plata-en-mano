@@ -8,8 +8,16 @@ export const SYMBOL: Record<Currency, string> = { ARS: "$", USD: "US$" };
 
 export const number = (value: number) => integer.format(value);
 export const percent = (value: number) => `${decimal.format(value)}%`;
+/** Las tasas llevan hasta dos decimales: 3,25% no es lo mismo que 3,3%. */
+export const ratePercent = (value: number) => `${value.toLocaleString("es-AR", { maximumFractionDigits: 2 })}%`;
 export const money = (value: number, currency: Currency) =>
   `${SYMBOL[currency]} ${integer.format(value)}`;
+
+/** Con centavos solo si los tiene: para cuotas que se comparan con una planilla. */
+export const exactMoney = (value: number, currency: Currency) => {
+  const cents = Math.round(value * 100) % 100 !== 0;
+  return `${SYMBOL[currency]} ${value.toLocaleString("es-AR", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 })}`;
+};
 
 /** Montos largos en millones, para indicadores. */
 export const compactMoney = (value: number, currency: Currency) =>

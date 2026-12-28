@@ -3,12 +3,13 @@
 import { usePlatform } from "@/components/platform-provider";
 import { Badge, Card } from "@/components/ui/display";
 import { loanPosition } from "@/lib/domain/credit";
-import { longDate, money, percent } from "@/lib/format";
+import { longDate, money, ratePercent } from "@/lib/format";
 import type { OperationView } from "@/lib/selectors";
 
 export function Schedule({ op }: { op: OperationView }) {
   const { data } = usePlatform();
   const { schedule, confirmed, overdue, next } = loanPosition(op, data.now);
+  const hasCharges = schedule[0].charges > 0.005;
   const total = schedule.reduce((sum, row) => sum + row.payment, 0);
   return (
     <Card title="Cuotas y vencimientos">
@@ -16,7 +17,7 @@ export function Schedule({ op }: { op: OperationView }) {
         {[
           ["Préstamo", money(op.amount, op.currency)],
           ["Cuota fija", money(schedule[0].payment, op.currency)],
-          ["Tasa mensual", percent(op.monthlyRate)],
+          ["Tasa mensual", ratePercent(op.monthlyRate)],
           ["Total a devolver", money(total, op.currency)],
         ].map(([label, value]) => (
           <div key={label}>
@@ -33,6 +34,7 @@ export function Schedule({ op }: { op: OperationView }) {
             <th scope="col">Vence</th>
             <th scope="col" className="hidden text-right sm:table-cell">Capital</th>
             <th scope="col" className="hidden text-right sm:table-cell">Interés</th>
+            {hasCharges && <th scope="col" className="hidden text-right sm:table-cell">Gastos</th>}
             <th scope="col" className="text-right">{confirmed ? "Estado" : "Importe"}</th>
           </tr>
         </thead>
@@ -43,6 +45,7 @@ export function Schedule({ op }: { op: OperationView }) {
               <td className="tnum">{longDate(row.dueDate)}</td>
               <td className="tnum hidden text-right text-body sm:table-cell">{money(row.capital, op.currency)}</td>
               <td className="tnum hidden text-right text-body sm:table-cell">{money(row.interest, op.currency)}</td>
+              {hasCharges && <td className="tnum hidden text-right text-body sm:table-cell">{money(row.charges, op.currency)}</td>}
               <td className="tnum text-right">
                 {!confirmed ? (
                   money(row.payment, op.currency)

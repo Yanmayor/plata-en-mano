@@ -15,7 +15,7 @@ import { useFreshForm } from "@/components/use-fresh-form";
 import { quote } from "@/lib/domain/credit";
 import { isOpen } from "@/lib/domain/pipeline";
 import type { Currency } from "@/lib/domain/types";
-import { longDate, money, percent } from "@/lib/format";
+import { exactMoney, longDate, money, percent } from "@/lib/format";
 import { operationsFor, vehicleName, type OperationView } from "@/lib/selectors";
 
 export function DealerOperationsScreen() {
@@ -106,7 +106,8 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
   const currency = settings.currencies.includes(draft.currency) ? draft.currency : settings.currencies[0];
   const term = draft.term !== null && settings.terms.includes(draft.term) ? draft.term : null;
   const current = { ...draft, currency, term };
-  const result = quote(current, settings);
+  const table = data.dealerRates.find((r) => r.dealerId === me.dealerId)?.pricing[currency];
+  const result = quote(current, settings, table);
   const ready = result.status === "automatica" || result.status === "evaluacion";
 
   async function submit() {
@@ -157,8 +158,9 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
               <>
                 <FundingSplit value={current.vehicleValue!} amount={current.amount!} currency={currency} />
                 <p className="mt-5 border-t border-line pt-5 text-body">
-                  Tu cliente paga {current.term} cuotas de <strong className="font-medium text-ink">{money(result.installment, currency)}</strong>.
+                  Tu cliente paga {current.term} cuotas de <strong className="font-medium text-ink">{exactMoney(result.installment, currency)}</strong>.
                 </p>
+                {result.openingFee + result.installmentFee > 0 && <p className="mt-2 text-sm text-body">La cuota ya incluye los gastos.</p>}
                 {result.status === "evaluacion" && (
                   <p className="mt-4 rounded-control bg-warn-soft px-4 py-3 text-sm text-warn">
                     Supera el {percent(settings.autoLtv)} del valor del auto. Lo tiene que evaluar un asesor y puede aprobar un monto menor.

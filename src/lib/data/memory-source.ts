@@ -1,5 +1,6 @@
 import { simulatedBureau } from "./bureau";
 import { createSeed } from "./seed";
+import type { DealerRates } from "../domain/types";
 import type { Collection, DataSource } from "./source";
 
 function memoryCollection<T extends { id: string }>(seed: T[]): Collection<T> {
@@ -28,6 +29,7 @@ export function createMemorySource(now: Date): DataSource {
   return {
     users: memoryCollection(seed.users),
     dealers: memoryCollection(seed.dealers),
+    dealerRates: memoryCollection<DealerRates>([]),
     operations: memoryCollection(seed.operations),
     documents: memoryCollection(seed.documents),
     events: memoryCollection(seed.events),

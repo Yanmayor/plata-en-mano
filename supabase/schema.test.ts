@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, expect, it } from "vitest";
 
@@ -18,11 +18,14 @@ beforeAll(async () => {
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
     create table storage.buckets (id text, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
   `);
-  await db.exec(readFileSync("supabase/migrations/20261228000000_inicial.sql", "utf8"));
+  for (const file of readdirSync("supabase/migrations").sort()) {
+    await db.exec(readFileSync(`supabase/migrations/${file}`, "utf8"));
+  }
   await db.exec(`
     insert into auth.users select ('00000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid from generate_series(1, 8) n;
     insert into dealers (id, name, cuit, city, email, phone) values
       ('${NORTE}', 'Norte', '30000000001', 'x', 'n@x', '1'), ('${COSTA}', 'Costa', '30000000002', 'x', 'c@x', '1');
+    insert into dealer_rates (dealer_id, pricing) values ('${NORTE}', '{"n": 1}'), ('${COSTA}', '{"n": 2}');
     insert into profiles (id, auth_id, role, name, email, dealer_id, active) values
       ('${CLIENT}', '${CLIENT}', 'cliente', 'Cliente', 'a@x', null, true),
       ('${OTHER}', '${OTHER}', 'cliente', 'Otro', 'b@x', null, true),
@@ -70,6 +73,17 @@ it("cada persona ve solo a quienes participan de sus operaciones", async () => {
   expect(await people(DEALER_B)).toEqual(["Asesor 2", "B", "Otro"]);
   expect(await people(ADMIN)).toHaveLength(8);
   expect(await people(SUSPENDED)).toEqual([]);
+});
+
+it("cada concesionaria ve solo sus tasas y los clientes ninguna", async () => {
+  const rates = (user: string) => as(user, "select pricing->>'n' from dealer_rates order by 1");
+  expect(await rates(DEALER_A)).toEqual(["1"]);
+  expect(await rates(DEALER_B)).toEqual(["2"]);
+  expect(await rates(CLIENT)).toEqual([]);
+  expect(await rates(SUSPENDED)).toEqual([]);
+  expect(await rates(ADVISOR)).toEqual(["1", "2"]);
+  await expect(as(DEALER_A, "update dealer_rates set pricing = '{}'")).rejects.toThrow("permission denied");
+  await expect(as("", "select id from dealer_rates", "anon")).rejects.toThrow("permission denied");
 });
 
 it("nadie escribe directo ni lee sin sesión", async () => {
