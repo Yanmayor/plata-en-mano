@@ -4,6 +4,15 @@ Demo de una plataforma de créditos prendarios: el cliente cotiza y pide el cré
 
 Usa Next.js 16, React 19, Tailwind 4 y Supabase (base de datos, ingreso y archivos).
 
+## Plan para la primera prueba
+
+1. Traer la demo a una rama aparte, sin tocar `main`.
+2. Instalarla con un proyecto de Supabase nuevo y los datos de ejemplo.
+3. Publicarla en un link fijo, que se actualiza con cada push, para seguir el avance.
+4. Si sirve, cargar después una copia anonimizada de sus datos.
+
+**No la conecten a su base actual.** Una rama separa el código, no los datos: con las claves de esa base, lo que se cambie o borre probando se cambia de verdad.
+
 ## Traerla a su repositorio sin tocar la rama principal
 
 Desde la carpeta de su repositorio:
@@ -19,7 +28,7 @@ La demo queda en la rama `demo-plata-en-mano`, con su propio historial. No modif
 git worktree add ../demo-plata-en-mano demo-plata-en-mano
 ```
 
-No la unan a `main` directamente: es un proyecto completo, con otro historial. Si después quieren usarla, conviene decidir antes en qué carpeta va.
+No la unan a `main` directamente: es un proyecto completo, con otro historial. Si más adelante quieren integrarla a su sistema, háganlo en una rama nueva creada desde `main`, con `git merge demo-plata-en-mano --allow-unrelated-histories`. Va a haber conflictos en archivos como `package.json` y `README.md`.
 
 Si solo la quieren probar, alcanza con clonarla:
 
@@ -57,12 +66,33 @@ Hace falta Node.js 22 y un proyecto de Supabase **nuevo y vacío**. No usen uno 
 
    Abrir http://localhost:3000 e ingresar con uno de esos usuarios.
 
-## Publicarla
+## Publicarla para seguir el avance
 
-- Cargar las mismas tres variables en el servidor. En Vercel: **Settings → Environment Variables**.
+Con Vercel queda un link fijo que se actualiza solo con cada push a la rama:
+
+1. Crear un proyecto de Vercel **nuevo** e importar el repositorio. No usar el proyecto de su sistema actual.
+2. Cargar las tres variables de `.env.local` en **Settings → Environment Variables**.
+3. En la configuración del entorno **Production**, elegir `demo-plata-en-mano` como rama. Si no, Vercel publica `main`.
+4. Hacer un push a `demo-plata-en-mano` y comprobar que el link muestre la pantalla de ingreso.
+5. Compartir el link con quien siga el avance. Los datos de un usuario de prueba, por privado.
+
+Si su repositorio ya está conectado a otro proyecto de Vercel, ese proyecto también puede intentar publicar esta rama, con sus propias variables. Conviene desactivarle los deployments de `demo-plata-en-mano`.
+
+### Antes de compartir el link
+
 - [`vercel.json`](vercel.json) ubica las funciones en `pdx1` (oeste de Estados Unidos). Cambiarlo por la región más cercana a su base: influye mucho en la velocidad.
 - En Supabase, **Authentication → URL Configuration**, agregar `https://SU-DOMINIO/auth/callback` en **Redirect URLs**. Para probar el registro en local, agregar también `http://localhost:3000/auth/callback`.
 - Dejar activada la confirmación de email: el registro vincula a cada persona con sus datos por su email confirmado.
+
+## Cargar una copia de sus datos
+
+Es el paso siguiente, si la primera prueba sirve. Para preparar el pasaje hace falta saber, **sin enviar datos reales**:
+
+- Qué base usan.
+- Qué tablas y columnas tienen de clientes, autos, créditos y concesionarias.
+- Dos o tres filas inventadas, para ver el formato.
+
+La copia tiene que llevar nombres, documentos y contactos cambiados, y cargarse en el Supabase de la demo.
 
 ## Cómo está armada
 
