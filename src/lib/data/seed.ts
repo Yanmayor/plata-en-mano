@@ -209,6 +209,9 @@ export function createSeed(now: Date) {
       amount: plan.amount,
       term: plan.term,
       monthlyRate: settings.rates[plan.currency],
+      openingFee: 0,
+      installmentFee: 0,
+      rounding: 0,
       clientType: users.find((u) => u.id === plan.client)!.clientType!,
       vehicle: {
         brand: plan.vehicle[0],

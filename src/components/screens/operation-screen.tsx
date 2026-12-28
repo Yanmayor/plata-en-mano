@@ -11,7 +11,7 @@ import { Contacts, History, VehicleCard } from "@/components/operation/side";
 import { usePlatform } from "@/components/platform-provider";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, Empty } from "@/components/ui/display";
-import { installmentOf } from "@/lib/domain/credit";
+import { paymentOf } from "@/lib/domain/credit";
 import { money } from "@/lib/format";
 import { CLIENT_TYPES, ROLES } from "@/lib/roles";
 import { operationsFor, vehicleName } from "@/lib/selectors";
@@ -43,7 +43,7 @@ export function OperationScreen() {
           <div>
             <p className="text-white/70">Préstamo</p>
             <p className="text-3xl font-medium tracking-[-0.04em] sm:text-5xl">{money(op.amount, op.currency)}</p>
-            <p className="mt-2 text-white/70">{op.term} cuotas de {money(installmentOf(op.amount, op.monthlyRate, op.term), op.currency)}</p>
+            <p className="mt-2 text-white/70">{op.term} cuotas de {money(paymentOf(op.amount, op, op.term), op.currency)}</p>
           </div>
         </div>
         <Road status={op.status} />

@@ -1,5 +1,5 @@
 import { addMonths, parseDate, toDay } from "./dates";
-import type { Currency, Operation, Settings } from "./types";
+import type { Currency, DealerRates, Operation, RateTable, Settings } from "./types";
 
 /** Cuota fija por sistema francés. `monthlyRate` en %. */
 export function installmentOf(principal: number, monthlyRate: number, term: number): number {
@@ -7,6 +7,36 @@ export function installmentOf(principal: number, monthlyRate: number, term: numb
   const r = monthlyRate / 100;
   if (r === 0) return principal / term;
   return (principal * r) / (1 - (1 + r) ** -term);
+}
+
+/** Todo lo que define el precio de un crédito, además del monto y el plazo. */
+export type Charges = Pick<Operation, "monthlyRate" | "openingFee" | "installmentFee" | "rounding">;
+
+/** Lo que se paga por mes: la cuota pura más los cargos, redondeada para arriba. */
+export function paymentOf(principal: number, charges: Charges, term: number): number {
+  if (principal <= 0 || term <= 0) return 0;
+  const { monthlyRate, openingFee, installmentFee, rounding } = charges;
+  const payment = installmentOf(principal, monthlyRate, term) + openingFee / term + installmentFee;
+  // El margen evita que un error de decimales suba un escalón de más.
+  return rounding > 0 ? Math.ceil((payment - 1e-6) / rounding) * rounding : payment;
+}
+
+export function chargesOf(table: RateTable, amount: number): Charges {
+  const range = table.ranges.find((r) => r.upTo === null || amount <= r.upTo) ?? table.ranges[table.ranges.length - 1];
+  return { monthlyRate: range.rate, openingFee: table.openingFee, installmentFee: table.installmentFee, rounding: table.rounding };
+}
+
+/** Las tasas propias valen para las solicitudes que manda la concesionaria. */
+export function tableFor(rates: DealerRates[], op: Pick<Operation, "dealerId" | "createdBy" | "clientId" | "currency">): RateTable | undefined {
+  if (!op.dealerId || op.createdBy === op.clientId) return undefined;
+  return rates.find((r) => r.dealerId === op.dealerId)?.pricing[op.currency];
+}
+
+/** Si cambia el monto puede cambiar de rango. Si no, sigue con lo que tenía. */
+export function repriced(op: Operation, amount: number, table: RateTable | undefined): Charges {
+  if (table && amount !== op.amount) return chargesOf(table, amount);
+  const { monthlyRate, openingFee, installmentFee, rounding } = op;
+  return { monthlyRate, openingFee, installmentFee, rounding };
 }
 
 export function ltvOf(amount: number, vehicleValue: number): number {
@@ -22,10 +52,9 @@ export interface QuoteInput {
   term: number | null;
 }
 
-export interface Quote {
+export interface Quote extends Charges {
   status: QuoteStatus;
   ltv: number;
-  monthlyRate: number;
   installment: number;
   total: number;
   downPayment: number;
@@ -33,13 +62,15 @@ export interface Quote {
   maxAmount: number;
 }
 
-export function quote(input: QuoteInput, settings: Settings): Quote {
+export function quote(input: QuoteInput, settings: Settings, table?: RateTable): Quote {
   const value = input.vehicleValue ?? 0;
   const amount = input.amount ?? 0;
-  const monthlyRate = settings.rates[input.currency];
+  const charges = table
+    ? chargesOf(table, amount)
+    : { monthlyRate: settings.rates[input.currency], openingFee: 0, installmentFee: 0, rounding: 0 };
   const ltv = ltvOf(amount, value);
   const term = input.term ?? 0;
-  const installment = installmentOf(amount, monthlyRate, term);
+  const installment = paymentOf(amount, charges, term);
 
   let status: QuoteStatus = "incompleta";
   if (amount > 0 && value > 0 && term > 0) {
@@ -49,9 +80,9 @@ export function quote(input: QuoteInput, settings: Settings): Quote {
   }
 
   return {
+    ...charges,
     status,
     ltv,
-    monthlyRate,
     installment,
     total: installment * term,
     downPayment: Math.max(value - amount, 0),
@@ -66,6 +97,8 @@ export interface ScheduleRow {
   payment: number;
   interest: number;
   capital: number;
+  /** Gastos y redondeo: lo que no es capital ni interés. */
+  charges: number;
   balance: number;
 }
 
@@ -74,12 +107,13 @@ export function scheduleOf(
   monthlyRate: number,
   term: number,
   start: Date,
+  payment = installmentOf(principal, monthlyRate, term),
 ): ScheduleRow[] {
-  const payment = installmentOf(principal, monthlyRate, term);
+  const base = installmentOf(principal, monthlyRate, term);
   let balance = principal;
   return Array.from({ length: term }, (_, i) => {
     const interest = (balance * monthlyRate) / 100;
-    const capital = payment - interest;
+    const capital = base - interest;
     balance = i === term - 1 ? 0 : balance - capital;
     return {
       number: i + 1,
@@ -87,6 +121,7 @@ export function scheduleOf(
       payment,
       interest,
       capital,
+      charges: payment - base,
       balance,
     };
   });
@@ -104,7 +139,7 @@ export interface LoanPosition {
 /** Estado del crédito a hoy. Antes de liberar, los vencimientos son estimados. */
 export function loanPosition(op: Operation, now: Date): LoanPosition {
   const start = op.releasedAt ?? op.payoutDate;
-  const schedule = scheduleOf(op.amount, op.monthlyRate, op.term, start ? parseDate(start) : now);
+  const schedule = scheduleOf(op.amount, op.monthlyRate, op.term, start ? parseDate(start) : now, paymentOf(op.amount, op, op.term));
   const confirmed = op.releasedAt !== null;
   const today = toDay(now);
   const paid = op.paidInstallments;

@@ -1,6 +1,7 @@
 import type {
   BureauReport,
   Dealer,
+  DealerRates,
   Operation,
   OperationDocument,
   OperationEvent,
@@ -31,6 +32,7 @@ export interface Upload {
 export interface DataSource {
   users: Collection<User>;
   dealers: Collection<Dealer>;
+  dealerRates: Collection<DealerRates>;
   operations: Collection<Operation>;
   documents: Collection<OperationDocument>;
   events: Collection<OperationEvent>;

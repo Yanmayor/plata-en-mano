@@ -5,9 +5,9 @@ import { usePlatform } from "@/components/platform-provider";
 import { Button } from "@/components/ui/button";
 import { Badge, Card } from "@/components/ui/display";
 import { Chips, Field, MoneyInput } from "@/components/ui/form";
-import { quote } from "@/lib/domain/credit";
+import { paymentOf, quote, repriced, tableFor } from "@/lib/domain/credit";
 import type { BureauReport } from "@/lib/domain/types";
-import { cuit, cx, dateTime, money, percent, SYMBOL } from "@/lib/format";
+import { cuit, cx, dateTime, money, percent, ratePercent, SYMBOL } from "@/lib/format";
 import type { OperationView } from "@/lib/selectors";
 import { LtvMeter } from "./funding";
 
@@ -95,7 +95,8 @@ export function AdjustCard({ op }: { op: OperationView }) {
   const [amount, setAmount] = useState<number | null>(op.amount);
   const [term, setTerm] = useState(op.term);
   const result = quote({ ...op, amount, term }, settings);
-  const installment = quote({ ...op, amount, term }, { ...settings, rates: { ARS: op.monthlyRate, USD: op.monthlyRate } }).installment;
+  const charges = repriced(op, amount ?? 0, tableFor(data.dealerRates, op));
+  const installment = paymentOf(amount ?? 0, charges, term);
   const editable = op.status === "en_revision" && op.advisorId === me.id;
   const step = op.currency === "ARS" ? 50_000 : 100;
   const changed = amount !== op.amount || term !== op.term;
@@ -112,6 +113,9 @@ export function AdjustCard({ op }: { op: OperationView }) {
         <div className="sm:text-right">
           <p className="text-sm text-body">Cuota con este monto</p>
           <p className="mt-1 text-2xl font-medium tracking-tight">{money(installment, op.currency)}</p>
+          {charges.monthlyRate !== op.monthlyRate && (
+            <p className="mt-2 text-sm text-warn">La tasa pasa de {ratePercent(op.monthlyRate)} a {ratePercent(charges.monthlyRate)} mensual</p>
+          )}
           {op.requestedAmount !== op.amount && <p className="mt-2 text-sm text-body">El cliente pidió {money(op.requestedAmount, op.currency)}</p>}
         </div>
       </div>

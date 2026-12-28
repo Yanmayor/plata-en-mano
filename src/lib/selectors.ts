@@ -1,5 +1,6 @@
 import type {
   Dealer,
+  DealerRates,
   Operation,
   OperationDocument,
   OperationEvent,
@@ -10,6 +11,8 @@ import type {
 export interface Snapshot {
   users: User[];
   dealers: Dealer[];
+  /** Un admin o asesor ve todas; una concesionaria, las suyas; un cliente, ninguna. */
+  dealerRates: DealerRates[];
   operations: Operation[];
   documents: OperationDocument[];
   events: OperationEvent[];

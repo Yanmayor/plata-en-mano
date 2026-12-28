@@ -48,6 +48,31 @@ export interface Dealer {
   createdAt: string;
 }
 
+/** Tasa que se aplica hasta `upTo` inclusive. null: sin límite, siempre el último. */
+export interface RateRange {
+  upTo: number | null;
+  rate: number;
+}
+
+export interface RateTable {
+  /** De menor a mayor. Cada rango empieza donde termina el anterior. */
+  ranges: RateRange[];
+  /** Gasto total del crédito, repartido entre las cuotas. */
+  openingFee: number;
+  /** Cargo fijo que se suma a cada cuota. */
+  installmentFee: number;
+  /** La cuota se redondea para arriba a múltiplos de este número. 0: sin redondeo. */
+  rounding: number;
+}
+
+/** Tasas propias de una concesionaria. La moneda que falta usa la tasa general. */
+export interface DealerRates {
+  id: string;
+  dealerId: string;
+  pricing: Partial<Record<Currency, RateTable>>;
+  createdAt: string;
+}
+
 export interface Vehicle {
   brand: string;
   model: string;
@@ -67,6 +92,10 @@ export interface Operation {
   term: number;
   /** Tasa mensual en %, congelada al crear la solicitud. */
   monthlyRate: number;
+  /** Cargos de la cuota, congelados igual que la tasa. */
+  openingFee: number;
+  installmentFee: number;
+  rounding: number;
   clientType: ClientType;
   vehicle: Vehicle;
   clientId: string;

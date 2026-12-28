@@ -8,9 +8,10 @@ import { Dialog, DialogForm } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/form";
 import type { Dealer } from "@/lib/domain/types";
 import { cuit } from "@/lib/format";
+import { DealerRatesDialog } from "./dealer-rates-dialog";
 import type { DealerInput } from "@/lib/services/platform";
 
-type Modal = { kind: "form"; dealer: Dealer | null } | { kind: "suspender" | "eliminar"; dealer: Dealer } | null;
+type Modal = { kind: "form"; dealer: Dealer | null } | { kind: "tasas" | "suspender" | "eliminar"; dealer: Dealer } | null;
 
 export function DealersScreen() {
   const { data, me, api, run } = usePlatform();
@@ -29,7 +30,7 @@ export function DealersScreen() {
       ) : (
         <ul className="divide-y divide-line rounded-card border border-line bg-white shadow-card">
           {dealers.map((dealer) => (
-            <li key={dealer.id} className="grid items-center gap-x-6 gap-y-3 p-5 md:grid-cols-[1.2fr_1.2fr_7rem_7rem_17rem]">
+            <li key={dealer.id} className="grid items-center gap-x-6 gap-y-3 p-5 md:grid-cols-[1.2fr_1.2fr_7rem_7rem_auto]">
               <div>
                 <p className="font-medium">{dealer.name}</p>
                 <p className="text-sm text-body">{dealer.city} · {cuit(dealer.cuit)}</p>
@@ -40,8 +41,9 @@ export function DealersScreen() {
               </div>
               <p className="text-[15px]">{count(dealer.id) === 1 ? "1 operación" : `${count(dealer.id)} operaciones`}</p>
               <div><Badge tone={dealer.active ? "ok" : "idle"}>{dealer.active ? "Activa" : "Suspendida"}</Badge></div>
-              <div className="-ml-4 flex md:ml-0 md:justify-end">
+              <div className="-ml-4 flex flex-wrap md:ml-0 md:justify-end">
                 <Button size="sm" variant="ghost" aria-label={`Editar ${dealer.name}`} onClick={() => setModal({ kind: "form", dealer })}>Editar</Button>
+                <Button size="sm" variant="ghost" aria-label={`Tasas de ${dealer.name}`} onClick={() => setModal({ kind: "tasas", dealer })}>Tasas</Button>
                 <Button size="sm" variant="ghost" aria-label={`${dealer.active ? "Suspender" : "Activar"} ${dealer.name}`} onClick={() => (dealer.active ? setModal({ kind: "suspender", dealer }) : run(() => api.setDealerActive(me.id, dealer.id, true), "Concesionaria activada."))}>
                   {dealer.active ? "Suspender" : "Activar"}
                 </Button>
@@ -65,6 +67,7 @@ export function DealersScreen() {
           }}
         />
       )}
+      {modal?.kind === "tasas" && <DealerRatesDialog dealer={modal.dealer} onClose={close} />}
       {modal?.kind === "suspender" && (
         <Dialog title={`Suspender ${modal.dealer.name}`} onClose={close}>
           <DialogForm danger submit="Suspender concesionaria" onClose={close} onSubmit={async () => (await run(() => api.setDealerActive(me.id, modal.dealer.id, false), "Concesionaria suspendida.")).ok && close()}>

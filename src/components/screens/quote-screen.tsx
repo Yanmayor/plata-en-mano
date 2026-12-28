@@ -8,7 +8,7 @@ import { usePlatform } from "@/components/platform-provider";
 import { Button, ButtonAnchor } from "@/components/ui/button";
 import { quote } from "@/lib/domain/credit";
 import type { OperationType } from "@/lib/domain/types";
-import { cx, money, percent, whatsapp } from "@/lib/format";
+import { cx, money, percent, ratePercent, whatsapp } from "@/lib/format";
 
 const TABS: { value: OperationType; label: string }[] = [
   { value: "compra", label: "Comprá tu auto" },
@@ -73,7 +73,7 @@ export function QuoteScreen() {
             <p className="text-white/70">Tu cuota estimada</p>
             <p className="mt-1 text-5xl font-medium tracking-[-0.04em] sm:text-6xl">{money(result.installment, draft.currency)}</p>
             <p className="mt-3 text-white/70">
-              {draft.term} cuotas fijas. Devolvés {money(result.total, draft.currency)} en total, con una tasa del {percent(result.monthlyRate)} mensual.
+              {draft.term} cuotas fijas. Devolvés {money(result.total, draft.currency)} en total, con una tasa del {ratePercent(result.monthlyRate)} mensual.
             </p>
             {buying ? (
               <div className="mt-7">

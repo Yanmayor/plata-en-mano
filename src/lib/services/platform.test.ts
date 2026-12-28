@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createMemorySource } from "../data/memory-source";
 import type { DataSource } from "../data/source";
-import { installmentOf, loanPosition, quote, scheduleOf } from "../domain/credit";
+import { chargesOf, installmentOf, loanPosition, paymentOf, quote, scheduleOf } from "../domain/credit";
+import type { RateTable } from "../domain/types";
 import { addMonths, toDay } from "../domain/dates";
 import { isValidCuit, isValidPlate } from "../domain/validation";
 import { createPlatform, type NewOperation, type Platform } from "./platform";
@@ -139,6 +140,59 @@ it("repetir una acción no la vuelve a anotar en el historial", async () => {
     await action();
     expect((await ds.events.list()).length - before, name).toBe(1);
   }
+});
+
+describe("tasas por concesionaria", () => {
+  // Números inventados: las tasas reales se cargan desde la pantalla.
+  const USD: RateTable = { ranges: [{ upTo: 4_000, rate: 4 }, { upTo: 6_000, rate: 3 }, { upTo: null, rate: 2 }], openingFee: 90, installmentFee: 10, rounding: 5 };
+  const save = (table: RateTable) => api.updateDealerRates("u-admin", "d-norte", { USD: table });
+
+  it("elige la tasa según el monto, con el límite incluido", () => {
+    expect([1, 4_000, 4_001, 6_000, 6_001, 90_000].map((n) => chargesOf(USD, n).monthlyRate)).toEqual([4, 4, 3, 3, 2, 2]);
+  });
+
+  it("suma los gastos y redondea para arriba", () => {
+    // 4.000 al 4% en 9: 537,97 + 90/9 + 10 = 557,97
+    expect(paymentOf(4_000, { ...chargesOf(USD, 4_000), rounding: 0 }, 9)).toBeCloseTo(557.97, 2);
+    expect(paymentOf(4_000, chargesOf(USD, 4_000), 9)).toBe(560);
+    // Una cuota que ya es múltiplo no sube otro escalón.
+    expect(paymentOf(900, { monthlyRate: 0, openingFee: 0, installmentFee: 0, rounding: 5 }, 9)).toBe(100);
+  });
+
+  it("vale solo para lo que manda la concesionaria y queda fija", async () => {
+    await save(USD);
+    const mine = await api.createOperation("u-norte", await luciaRequest());
+    expect(mine).toMatchObject({ monthlyRate: 4, openingFee: 90, installmentFee: 10, rounding: 5 });
+    expect((await api.createOperation("u-lucia", await luciaRequest())).monthlyRate).toBe(3.5);
+    await save({ ...USD, ranges: [{ upTo: null, rate: 1 }] });
+    expect((await ds.operations.get(mine.id))!.monthlyRate).toBe(4);
+    const { schedule } = loanPosition(mine, NOW);
+    expect(schedule[0].payment).toBe(560);
+    expect(schedule[0].capital + schedule[0].interest + schedule[0].charges).toBeCloseTo(560);
+    expect(schedule.reduce((sum, row) => sum + row.capital, 0)).toBeCloseTo(4_000);
+  });
+
+  it("al ajustar el monto cambia de rango; al ajustar solo el plazo, no", async () => {
+    await save(USD);
+    const op = await api.createOperation("u-norte", await luciaRequest());
+    await api.takeOperation("u-ana", op.id);
+    await save({ ...USD, ranges: [{ upTo: 4_000, rate: 9 }, { upTo: null, rate: 3 }] });
+    await api.adjustTerms("u-ana", op.id, { amount: 4_000, term: 12 });
+    expect((await ds.operations.get(op.id))!.monthlyRate).toBe(4);
+    await api.adjustTerms("u-ana", op.id, { amount: 5_000, term: 12 });
+    expect((await ds.operations.get(op.id))!.monthlyRate).toBe(3);
+  });
+
+  it("rechaza cuadros mal armados y a quien no es admin", async () => {
+    const ranges = (...upTo: (number | null)[]) => save({ ...USD, ranges: upTo.map((n) => ({ upTo: n, rate: 3 })) });
+    await expect(ranges()).rejects.toThrow("entre 1 y 20");
+    await expect(ranges(5_000)).rejects.toThrow("sin límite");
+    await expect(ranges(0, null)).rejects.toThrow("Completá");
+    await expect(ranges(5_000, 5_000, null)).rejects.toThrow("mayor que el anterior");
+    await expect(save({ ...USD, ranges: [{ upTo: null, rate: NaN }] })).rejects.toThrow("entre 0% y 50%");
+    await expect(save({ ...USD, openingFee: -1 })).rejects.toThrow("negativos");
+    await expect(api.updateDealerRates("u-norte", "d-norte", { USD })).rejects.toThrow("rol");
+  });
 });
 
 describe("solicitudes", () => {

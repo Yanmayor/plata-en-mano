@@ -1,16 +1,18 @@
 import type { DataSource, Upload } from "../data/source";
 import { SETTINGS_ID } from "../data/source";
-import { quote } from "../domain/credit";
+import { chargesOf, quote, repriced, tableFor } from "../domain/credit";
 import { argentinaDay } from "../domain/dates";
 import { DOCUMENTS, documentKindsFor, isOpen, previousStage, STATUS } from "../domain/pipeline";
 import type {
   ClientType,
   Currency,
   Dealer,
+  DealerRates,
   DocumentKind,
   Operation,
   OperationStatus,
   OperationType,
+  RateTable,
   Role,
   Settings,
   User,
@@ -64,6 +66,23 @@ export type UserInput = Pick<User, "role" | "name" | "email" | "phone" | "dealer
   /** Obligatoria al crear. Al editar, solo si se quiere cambiar. */
   password?: string;
 };
+const validRate = (rate: number) => Number.isFinite(rate) && rate >= 0 && rate <= 50;
+
+function checkTable(table: RateTable): RateTable {
+  const { ranges, openingFee, installmentFee, rounding } = table;
+  ensure(ranges.length > 0 && ranges.length <= 20, "Cargá entre 1 y 20 rangos.");
+  ranges.forEach(({ upTo, rate }, i) => {
+    ensure(validRate(rate), "Las tasas tienen que estar entre 0% y 50% mensual.");
+    if (i === ranges.length - 1) return ensure(upTo === null, "El último rango va sin límite.");
+    ensure(upTo !== null && Number.isInteger(upTo) && upTo > 0, "Completá hasta qué monto llega cada rango.");
+    ensure(i === 0 || upTo > ranges[i - 1].upTo!, "Cada rango tiene que llegar a un monto mayor que el anterior.");
+  });
+  for (const value of [openingFee, installmentFee, rounding]) {
+    ensure(Number.isFinite(value) && value >= 0, "Los gastos y el redondeo no pueden ser negativos.");
+  }
+  return { ranges: ranges.map(({ upTo, rate }) => ({ upTo, rate })), openingFee, installmentFee, rounding };
+}
+
 export type DealerInput = Pick<Dealer, "name" | "cuit" | "city" | "email" | "phone">;
 
 /** Casos de uso. Cada uno valida rol, pertenencia y etapa antes de escribir. */
@@ -205,6 +224,12 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
         ensure(dealer?.active, "Esa concesionaria no está activa.");
       }
 
+      const rates = isDealer ? (await ds.dealerRates.list()).find((r) => r.dealerId === actor.dealerId) : undefined;
+      const table = rates?.pricing[input.currency];
+      const charges = table
+        ? chargesOf(table, input.amount!)
+        : { monthlyRate: settings.rates[input.currency], openingFee: 0, installmentFee: 0, rounding: 0 };
+
       let clientId = actor.id;
       if (isDealer) {
         const existing = (await ds.users.list()).find((u) => u.cuit === cuit);
@@ -245,7 +270,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
         requestedAmount: input.amount!,
         amount: input.amount!,
         term: input.term,
-        monthlyRate: settings.rates[input.currency],
+        ...charges,
         clientType: input.clientType,
         vehicle,
         clientId,
@@ -339,8 +364,9 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       ensure(settings.terms.includes(input.term) || input.term === op.term, "Elegí un plazo disponible.");
       if (input.amount === op.amount && input.term === op.term) return;
       checkAmounts({ ...op, ...input }, settings);
-      await ds.operations.update(op.id, { amount: input.amount, term: input.term, updatedAt: iso() });
-      await log(op.id, actor.id, "Monto y plazo ajustados");
+      const charges = repriced(op, input.amount, tableFor(await ds.dealerRates.list(), op));
+      await ds.operations.update(op.id, { amount: input.amount, term: input.term, ...charges, updatedAt: iso() });
+      await log(op.id, actor.id, charges.monthlyRate === op.monthlyRate ? "Monto y plazo ajustados" : "Monto, plazo y tasa ajustados");
     },
 
     async approve(actorId: string, id: string, payoutDate: string) {
@@ -555,6 +581,20 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       }
     },
 
+    /** Reemplaza las tasas de la concesionaria. No toca las operaciones ya pedidas. */
+    async updateDealerRates(actorId: string, dealerId: string, input: DealerRates["pricing"]) {
+      await actorOf(actorId, "admin");
+      ensure(await ds.dealers.get(dealerId), "La concesionaria ya no existe.");
+      const pricing: DealerRates["pricing"] = {};
+      for (const currency of ["ARS", "USD"] as const) {
+        const table = input[currency];
+        if (table) pricing[currency] = checkTable(table);
+      }
+      const current = (await ds.dealerRates.list()).find((r) => r.dealerId === dealerId);
+      if (current) await ds.dealerRates.update(current.id, { pricing });
+      else await ds.dealerRates.create({ dealerId, pricing, createdAt: iso() });
+    },
+
     async deleteDealer(actorId: string, id: string) {
       await actorOf(actorId, "admin");
       const ops = await ds.operations.list();
@@ -572,7 +612,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       ensure(input.autoLtv > 0 && input.maxLtv <= 100, "Los topes tienen que estar entre 1% y 100%.");
       ensure(input.autoLtv <= input.maxLtv, "El tope automático no puede superar al tope máximo.");
       ensure(
-        Object.values(input.rates).every((r) => Number.isFinite(r) && r >= 0 && r <= 50),
+        Object.values(input.rates).every(validRate),
         "Las tasas tienen que estar entre 0% y 50% mensual.",
       );
       ensure(input.terms.length > 0, "Dejá al menos un plazo disponible.");

@@ -54,9 +54,10 @@ export async function ensureProfile(): Promise<User | null> {
 /** Todo lo que la persona puede ver. Lo filtra la base con sus permisos. */
 export async function readSnapshot(me: User): Promise<Snapshot> {
   const ds = createSupabaseSource(await sessionClient(), me.id);
-  const [users, dealers, operations, documents, events, settings] = await Promise.all([
+  const [users, dealers, dealerRates, operations, documents, events, settings] = await Promise.all([
     ds.users.list(),
     ds.dealers.list(),
+    ds.dealerRates.list(),
     ds.operations.list(),
     ds.documents.list(),
     ds.events.list(),
@@ -66,6 +67,7 @@ export async function readSnapshot(me: User): Promise<Snapshot> {
   return {
     users,
     dealers,
+    dealerRates,
     operations,
     // El archivo es privado: el enlace pasa por el servidor, que comprueba el permiso.
     documents: documents
