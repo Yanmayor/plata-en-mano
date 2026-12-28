@@ -24,6 +24,11 @@ export function toDay(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+const argentina = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+
+/** Día en Argentina, sin importar en qué país corra el servidor. */
+export const argentinaDay = (date: Date) => argentina.format(date);
+
 export function parseDate(value: string): Date {
   return new Date(value.length === 10 ? `${value}T12:00:00` : value);
 }

@@ -96,7 +96,7 @@ describe("circuito completo", () => {
     await api.requestDocuments("u-ana", op.id);
     await expect(api.startRegistration("u-ana", op.id)).rejects.toThrow("Faltan verificar 7");
 
-    const file = new File(["x"], "doc.pdf", { type: "application/pdf" });
+    const file = { name: "doc.pdf", size: 1, type: "application/pdf", path: "x/doc.pdf" };
     const docs = (await ds.documents.list()).filter((d) => d.operationId === op.id);
     for (const doc of docs) {
       await api.uploadDocument("u-lucia", doc.id, file);
@@ -128,7 +128,7 @@ describe("solicitudes", () => {
     await expect(
       api.createOperation("u-lucia", await luciaRequest({ type: "garantia", vehicle: { brand: "Fiat", model: "Uno", year: 2015, plate: null } })),
     ).rejects.toThrow("patente");
-    const html = new File(["x"], "x.html", { type: "text/html" });
+    const html = { name: "x.html", size: 1, type: "text/html", path: "x/x.html" };
     await expect(api.createOperation("u-lucia", await luciaRequest({ files: { dni: html } }))).rejects.toThrow("PDF");
     expect(await ds.operations.list()).toHaveLength(16);
   });
@@ -168,13 +168,29 @@ describe("admin", () => {
     const input = { name: "Sur Autos", cuit: "30-99002000-0", city: "Lanús", email: "sur@example.com", phone: "11 5550 0300" };
     const base = "3099002000";
     const cuit = Array.from({ length: 10 }, (_, d) => base + d).find(isValidCuit)!;
-    await expect(api.createDealer("u-admin", { ...input, cuit: base + ((Number(cuit[10]) + 1) % 10) }, "Rita Gómez")).rejects.toThrow("CUIT");
-    const dealer = await api.createDealer("u-admin", { ...input, cuit }, "Rita Gómez");
+    await expect(api.createDealer("u-admin", { ...input, cuit: base + ((Number(cuit[10]) + 1) % 10) }, "Rita Gómez", "clave-larga")).rejects.toThrow("CUIT");
+    const dealer = await api.createDealer("u-admin", { ...input, cuit }, "Rita Gómez", "clave-larga");
     expect((await ds.users.list()).find((u) => u.dealerId === dealer.id)?.name).toBe("Rita Gómez");
     await api.updateDealer("u-admin", dealer.id, { ...input, cuit, city: "Avellaneda" });
     await api.deleteDealer("u-admin", dealer.id);
     expect((await ds.users.list()).some((u) => u.dealerId === dealer.id)).toBe(false);
     await expect(api.deleteDealer("u-admin", "d-norte")).rejects.toThrow("suspenderla");
+  });
+
+  it("pide una contraseña al crear usuarios y no deja nada a medias si falla el acceso", async () => {
+    const input = { role: "asesor" as const, name: "Rita Gómez", email: "rita@example.com", phone: "11 5550 0300", dealerId: null, cuit: null, clientType: null };
+    await expect(api.saveUser("u-admin", { ...input, password: "corta" })).rejects.toThrow("al menos 8");
+    const save = ds.accounts.save;
+    ds.accounts.save = async () => { throw new Error("sin conexión"); };
+    await expect(api.saveUser("u-admin", { ...input, password: "clave-larga" })).rejects.toThrow("sin conexión");
+    ds.accounts.save = save;
+    expect((await ds.users.list()).some((u) => u.email === input.email)).toBe(false);
+    await api.saveUser("u-admin", { ...input, password: "clave-larga" });
+  });
+
+  it("ignora campos de más que mande el navegador", async () => {
+    await api.adjustTerms("u-ana", "op-1013", { amount: 9_000, term: 12, status: "liberada" } as never);
+    expect(await ds.operations.get("op-1013")).toMatchObject({ amount: 9_000, status: "en_revision" });
   });
 
   it("cambiar la tasa no toca los créditos existentes", async () => {

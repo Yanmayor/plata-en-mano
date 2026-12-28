@@ -1,6 +1,5 @@
-import { normalizeCuit } from "../domain/validation";
-import type { BureauReport } from "../domain/types";
-import { bureauSeed, createSeed } from "./seed";
+import { simulatedBureau } from "./bureau";
+import { createSeed } from "./seed";
 import type { Collection, DataSource } from "./source";
 
 function memoryCollection<T extends { id: string }>(seed: T[]): Collection<T> {
@@ -24,26 +23,6 @@ function memoryCollection<T extends { id: string }>(seed: T[]): Collection<T> {
   };
 }
 
-/** Informe inventado pero estable: el mismo CUIT siempre devuelve lo mismo. */
-function simulatedReport(cuit: string): BureauReport {
-  const n = [...cuit].reduce((acc, d) => (acc * 31 + Number(d)) % 9973, 7);
-  if (n % 5 === 0) return { cuit, worstSituation: 0, debts: [], history: Array(12).fill(0) };
-  const situation = n % 7 === 0 ? 2 : 1;
-  return {
-    cuit,
-    worstSituation: situation,
-    debts: [
-      {
-        entity: "Banco de ejemplo",
-        situation,
-        amount: 350_000 + (n % 40) * 45_000,
-        daysLate: situation === 2 ? 42 : 0,
-      },
-    ],
-    history: Array.from({ length: 12 }, (_, i) => (i > 9 ? situation : 1)),
-  };
-}
-
 export function createMemorySource(now: Date): DataSource {
   const seed = createSeed(now);
   return {
@@ -54,18 +33,10 @@ export function createMemorySource(now: Date): DataSource {
     events: memoryCollection(seed.events),
     settings: memoryCollection([seed.settings]),
     files: {
-      upload: async (file) => ({
-        name: file.name,
-        size: file.size,
-        url: URL.createObjectURL(file),
-      }),
-      remove: async (url) => URL.revokeObjectURL(url),
+      confirm: async (upload) => upload,
+      remove: async () => {},
     },
-    bureau: {
-      getByCuit: async (value) => {
-        const cuit = normalizeCuit(value);
-        return structuredClone(bureauSeed[cuit]) ?? simulatedReport(cuit);
-      },
-    },
+    accounts: { save: async () => {}, remove: async () => {} },
+    bureau: simulatedBureau,
   };
 }

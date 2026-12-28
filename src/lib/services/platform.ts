@@ -1,7 +1,7 @@
-import type { DataSource } from "../data/source";
+import type { DataSource, Upload } from "../data/source";
 import { SETTINGS_ID } from "../data/source";
 import { quote } from "../domain/credit";
-import { addBusinessDays, toDay } from "../domain/dates";
+import { argentinaDay } from "../domain/dates";
 import { DOCUMENTS, documentKindsFor, isOpen, previousStage, STATUS } from "../domain/pipeline";
 import type {
   ClientType,
@@ -34,6 +34,16 @@ function ensure(condition: unknown, message: string): asserts condition {
 
 export const FILE_TYPES = ["application/pdf", "image/jpeg", "image/png"];
 export const MAX_FILE_SIZE = 10 * 1024 * 1024;
+export const MIN_PASSWORD = 8;
+
+export function checkFile(file: Pick<Upload, "type" | "size">) {
+  ensure(FILE_TYPES.includes(file.type), "Subí un PDF, JPG o PNG.");
+  ensure(file.size <= MAX_FILE_SIZE, "El archivo supera los 10 MB.");
+}
+
+export function checkPassword(password: string | undefined): asserts password is string {
+  ensure(password && password.length >= MIN_PASSWORD, `La contraseña tiene que tener al menos ${MIN_PASSWORD} caracteres.`);
+}
 
 export interface NewOperation {
   type: OperationType;
@@ -45,12 +55,14 @@ export interface NewOperation {
   vehicle: Vehicle;
   dealerId: string | null;
   client: { name: string; cuit: string; email: string; phone: string };
-  files?: Partial<Record<DocumentKind, File>>;
+  files?: Partial<Record<DocumentKind, Upload>>;
 }
 
 export type UserInput = Pick<User, "role" | "name" | "email" | "phone" | "dealerId"> & {
   cuit: string | null;
   clientType: ClientType | null;
+  /** Obligatoria al crear. Al editar, solo si se quiere cambiar. */
+  password?: string;
 };
 export type DealerInput = Pick<Dealer, "name" | "cuit" | "city" | "email" | "phone">;
 
@@ -131,11 +143,6 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
     ensure(!input.cuit || !others.some((u) => u.cuit === input.cuit), "Ya hay un usuario con ese CUIT.");
   }
 
-  function checkFile(file: File) {
-    ensure(FILE_TYPES.includes(file.type), "Subí un PDF, JPG o PNG.");
-    ensure(file.size <= MAX_FILE_SIZE, "El archivo supera los 10 MB.");
-  }
-
   function checkAmounts(input: Parameters<typeof quote>[0], settings: Settings) {
     const result = quote(input, settings);
     ensure(result.status !== "incompleta", "Completá el valor del auto, el monto y el plazo.");
@@ -146,11 +153,13 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
   async function removeOperation(id: string) {
     const documents = (await ds.documents.list()).filter((d) => d.operationId === id);
     const events = (await ds.events.list()).filter((e) => e.operationId === id);
-    for (const doc of documents) {
-      if (doc.fileUrl) await ds.files.remove(doc.fileUrl);
-      await ds.documents.remove(doc.id);
-    }
-    for (const event of events) await ds.events.remove(event.id);
+    await Promise.all([
+      ...documents.map(async (doc) => {
+        if (doc.fileUrl) await ds.files.remove(doc.fileUrl);
+        await ds.documents.remove(doc.id);
+      }),
+      ...events.map((event) => ds.events.remove(event.id)),
+    ]);
     await ds.operations.remove(id);
   }
 
@@ -185,7 +194,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       const contact = checkContact(input.client);
       const cuit = normalizeCuit(input.client.cuit);
       ensure(isValidCuit(cuit), "El CUIT no es válido. Revisá los 11 números.");
-      const files = Object.entries(input.files ?? {}) as [DocumentKind, File][];
+      const files = Object.entries(input.files ?? {}) as [DocumentKind, Upload][];
       files.forEach(([, file]) => checkFile(file));
 
       const dealerId = isDealer ? actor.dealerId : input.type === "compra" ? input.dealerId : null;
@@ -214,10 +223,15 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
           clientId = created.id;
         }
       } else {
-        await checkUnique({ email: contact.email, cuit }, actor.id);
-        await ds.users.update(actor.id, { ...contact, cuit, clientType: input.clientType });
+        // El email no se cambia desde acá: es con el que entra a la plataforma.
+        const mine = { ...contact, email: actor.email, cuit };
+        await checkUnique(mine, actor.id);
+        await ds.users.update(actor.id, { ...mine, clientType: input.clientType });
       }
 
+      const stored = new Map(
+        await Promise.all(files.map(async ([kind, file]) => [kind, await ds.files.confirm(file)] as const)),
+      );
       const codes = (await ds.operations.list()).map((op) => Number(op.code.slice(3)));
       const op = await ds.operations.create({
         code: `PM-${Math.max(1000, ...codes) + 1}`,
@@ -245,20 +259,21 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
         createdAt: iso(),
         updatedAt: iso(),
       });
-      for (const kind of documentKindsFor(op.type)) {
-        const file = input.files?.[kind];
-        const stored = file ? await ds.files.upload(file) : null;
-        await ds.documents.create({
-          operationId: op.id,
-          kind,
-          status: stored ? "cargado" : "pendiente",
-          fileName: stored?.name ?? null,
-          fileSize: stored?.size ?? null,
-          fileUrl: stored?.url ?? null,
-          note: null,
-          updatedAt: stored ? iso() : null,
-        });
-      }
+      await Promise.all(
+        documentKindsFor(op.type).map((kind) => {
+          const file = stored.get(kind);
+          return ds.documents.create({
+            operationId: op.id,
+            kind,
+            status: file ? "cargado" : "pendiente",
+            fileName: file?.name ?? null,
+            fileSize: file?.size ?? null,
+            fileUrl: file?.path ?? null,
+            note: null,
+            updatedAt: file ? iso() : null,
+          });
+        }),
+      );
       await log(op.id, actor.id, "Solicitud recibida", { status: "en_revision" });
       return op;
     },
@@ -313,7 +328,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       ensure(op.status === "en_revision", "El monto solo se ajusta durante la revisión.");
       ensure(settings.terms.includes(input.term) || input.term === op.term, "Elegí un plazo disponible.");
       checkAmounts({ ...op, ...input }, settings);
-      await ds.operations.update(op.id, { ...input, updatedAt: iso() });
+      await ds.operations.update(op.id, { amount: input.amount, term: input.term, updatedAt: iso() });
       await log(op.id, actor.id, "Monto y plazo ajustados");
     },
 
@@ -322,7 +337,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       ensure(op.status === "en_revision", "Esta solicitud ya fue resuelta.");
       ensure(op.bureauCheckedAt, "Antes de aprobar, consultá la situación en el BCRA.");
       checkAmounts(op, await settingsOf());
-      ensure(payoutDate >= toDay(clock()), "La fecha estimada de pago no puede ser anterior a hoy.");
+      ensure(payoutDate >= argentinaDay(clock()), "La fecha estimada de pago no puede ser anterior a hoy.");
       await moveTo(op, actor, "aprobada", { payoutDate, approvedAt: iso(), rejectionReason: null });
     },
 
@@ -336,7 +351,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
     async setPayoutDate(actorId: string, id: string, payoutDate: string) {
       const { actor, op } = await assigned(actorId, id);
       ensure(op.approvedAt && isOpen(op.status), "La fecha se cambia entre la aprobación y el pago.");
-      ensure(payoutDate >= toDay(clock()), "La fecha estimada de pago no puede ser anterior a hoy.");
+      ensure(payoutDate >= argentinaDay(clock()), "La fecha estimada de pago no puede ser anterior a hoy.");
       await ds.operations.update(op.id, { payoutDate, updatedAt: iso() });
       await log(op.id, actor.id, "Fecha estimada de pago actualizada");
     },
@@ -367,7 +382,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
     async release(actorId: string, id: string) {
       const { actor, op } = await assigned(actorId, id);
       ensure(op.status === "prenda_inscripta" && op.registryNumber, "El dinero se libera recién con la prenda inscripta.");
-      await moveTo(op, actor, "liberada", { releasedAt: iso(), payoutDate: toDay(clock()) });
+      await moveTo(op, actor, "liberada", { releasedAt: iso(), payoutDate: argentinaDay(clock()) });
     },
 
     async goBack(actorId: string, id: string) {
@@ -386,17 +401,17 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
 
     /* ---------- Documentos ---------- */
 
-    async uploadDocument(actorId: string, documentId: string, file: File) {
+    async uploadDocument(actorId: string, documentId: string, file: Upload) {
       const { actor, doc, op } = await documentOf(actorId, documentId);
       ensure(doc.status !== "verificado", "Este documento ya está verificado.");
       checkFile(file);
-      const stored = await ds.files.upload(file);
+      const stored = await ds.files.confirm(file);
       if (doc.fileUrl) await ds.files.remove(doc.fileUrl);
       await ds.documents.update(doc.id, {
         status: "cargado",
         fileName: stored.name,
         fileSize: stored.size,
-        fileUrl: stored.url,
+        fileUrl: stored.path,
         note: null,
         updatedAt: iso(),
       });
@@ -453,7 +468,8 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
         clientType: isClient ? (input.clientType ?? "particular") : null,
         dealerId: input.role === "concesionaria" ? input.dealerId : null,
       };
-      if (!id) return ds.users.create({ ...row, active: true, createdAt: iso() });
+      if (!id) return createUser(row, input.password);
+      if (input.password) checkPassword(input.password);
 
       const current = await ds.users.get(id);
       ensure(current, "El usuario ya no existe.");
@@ -465,6 +481,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
           "Tiene operaciones a su nombre: no se le puede cambiar el rol.",
         );
       }
+      await ds.accounts.save(id, { email: row.email, password: input.password || undefined });
       return ds.users.update(id, row);
     },
 
@@ -490,25 +507,24 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
         ops.some((op) => [op.clientId, op.advisorId, op.createdBy].includes(id)) ||
         events.some((event) => event.actorId === id);
       ensure(!used, "Tiene operaciones a su nombre. Podés suspenderlo para quitarle el acceso.");
+      await ds.accounts.remove(id);
       await ds.users.remove(id);
     },
 
     /** Al dar de alta una concesionaria se crea también su primer usuario. */
-    async createDealer(actorId: string, input: DealerInput, contactName: string): Promise<Dealer> {
+    async createDealer(actorId: string, input: DealerInput, contactName: string, password: string): Promise<Dealer> {
       await actorOf(actorId, "admin");
       const row = await checkDealer(input);
       const contact = checkContact({ name: contactName, email: row.email, phone: row.phone });
       await checkUnique({ email: contact.email, cuit: null });
+      checkPassword(password);
       const dealer = await ds.dealers.create({ ...row, active: true, createdAt: iso() });
-      await ds.users.create({
-        ...contact,
-        role: "concesionaria",
-        cuit: null,
-        clientType: null,
-        dealerId: dealer.id,
-        active: true,
-        createdAt: iso(),
-      });
+      try {
+        await createUser({ ...contact, role: "concesionaria", cuit: null, clientType: null, dealerId: dealer.id }, password);
+      } catch (error) {
+        await ds.dealers.remove(dealer.id);
+        throw error;
+      }
       return dealer;
     },
 
@@ -530,7 +546,9 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       const ops = await ds.operations.list();
       ensure(!ops.some((op) => op.dealerId === id), "Tiene operaciones a su nombre. Podés suspenderla para quitarle el acceso.");
       for (const user of await ds.users.list()) {
-        if (user.dealerId === id) await ds.users.remove(user.id);
+        if (user.dealerId !== id) continue;
+        await ds.accounts.remove(user.id);
+        await ds.users.remove(user.id);
       }
       await ds.dealers.remove(id);
     },
@@ -549,14 +567,39 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       ensure(isValidPhone(input.companyPhone), "El WhatsApp de la empresa no es válido.");
       ensure(isValidEmail(input.companyEmail), "El email de la empresa no es válido.");
       await ds.settings.update(SETTINGS_ID, {
-        ...input,
+        autoLtv: input.autoLtv,
+        maxLtv: input.maxLtv,
+        rates: { ARS: input.rates.ARS, USD: input.rates.USD },
+        currencies: input.currencies,
+        companyPhone: input.companyPhone,
+        companyEmail: input.companyEmail,
         terms: [...new Set(input.terms)].sort((a, b) => a - b),
       });
     },
 
-    getBureauReport: (cuit: string) => ds.bureau.getByCuit(cuit),
-    suggestedPayoutDate: () => toDay(addBusinessDays(clock(), 10)),
+    async getBureauReport(actorId: string, id: string) {
+      const actor = await actorOf(actorId, "asesor", "admin");
+      const op = await operationOf(id);
+      ensure(actor.role === "admin" || !op.advisorId || op.advisorId === actor.id, "No tenés acceso a esta operación.");
+      ensure(op.bureauCheckedAt, "Todavía no se consultó la situación en el BCRA.");
+      const client = await ds.users.get(op.clientId);
+      ensure(client?.cuit, "Falta el CUIT del cliente.");
+      return ds.bureau.getByCuit(client.cuit);
+    },
   };
+
+  /** Crea el usuario con su acceso. Si el acceso falla, no queda a medias. */
+  async function createUser(row: Omit<User, "id" | "active" | "createdAt">, password: string | undefined): Promise<User> {
+    checkPassword(password);
+    const user = await ds.users.create({ ...row, active: true, createdAt: iso() });
+    try {
+      await ds.accounts.save(user.id, { email: user.email, password });
+    } catch (error) {
+      await ds.users.remove(user.id);
+      throw error;
+    }
+    return user;
+  }
 
   async function checkDealer(input: DealerInput, exceptId?: string): Promise<DealerInput> {
     ensure(input.name.trim().length >= 3, "Ingresá el nombre de la concesionaria.");

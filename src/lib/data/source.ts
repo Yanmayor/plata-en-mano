@@ -9,11 +9,8 @@ import type {
 } from "../domain/types";
 
 /**
- * Contrato de datos de la plataforma.
- *
- * Hoy lo cumple `memory-source.ts`. Para pasar a Supabase se escribe otra
- * implementación con esta misma forma (cada colección es una tabla y
- * `files` es Storage) y se cambia una sola línea en `data/index.ts`.
+ * Contrato de datos de la plataforma. Lo cumplen `supabase-source.ts`, que usa
+ * la aplicación, y `memory-source.ts`, que usan las pruebas.
  */
 export interface Collection<T extends { id: string }> {
   list(): Promise<T[]>;
@@ -23,10 +20,12 @@ export interface Collection<T extends { id: string }> {
   remove(id: string): Promise<void>;
 }
 
-export interface StoredFile {
+/** Archivo que el navegador ya subió. `path` es su lugar en Storage. */
+export interface Upload {
   name: string;
   size: number;
-  url: string;
+  type: string;
+  path: string;
 }
 
 export interface DataSource {
@@ -37,8 +36,15 @@ export interface DataSource {
   events: Collection<OperationEvent>;
   settings: Collection<Settings>;
   files: {
-    upload(file: File): Promise<StoredFile>;
-    remove(url: string): Promise<void>;
+    /** Comprueba que el archivo exista y sea de quien lo carga. Devuelve sus datos reales. */
+    confirm(upload: Upload): Promise<Upload>;
+    remove(path: string): Promise<void>;
+  };
+  /** Acceso con email y contraseña de cada usuario. */
+  accounts: {
+    /** Actualiza el acceso. Si no tiene y viene una contraseña, lo crea. */
+    save(userId: string, access: { email: string; password?: string }): Promise<void>;
+    remove(userId: string): Promise<void>;
   };
   bureau: { getByCuit(cuit: string): Promise<BureauReport> };
 }
