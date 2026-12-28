@@ -111,7 +111,7 @@ export function NextStep({ op }: { op: OperationView }) {
     }[op.status];
   } else if (me.role === "cliente" && toLoad > 0 && ["en_revision", "aprobada", "documentacion"].includes(op.status)) {
     actions = (
-      <a href={`#documentos-${op.id}`} className="inline-flex h-11 items-center rounded-full bg-action px-6 text-[15px] font-medium text-white hover:bg-action-deep">
+      <a href={`#documentos-${op.id}`} className="inline-flex h-11 items-center rounded-full bg-brand px-6 text-[15px] font-medium text-white hover:bg-brand-deep">
         Cargar documentación
       </a>
     );

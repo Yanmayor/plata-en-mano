@@ -51,7 +51,7 @@ export function QuoteScreen() {
                 onClick={() => setDraft({ ...draft, type: tab.value })}
                 className={cx(
                   "-mb-px flex-1 border-b-2 px-2 py-5 text-[15px] font-medium transition-colors",
-                  active ? "border-action text-action" : "border-transparent text-body hover:text-ink",
+                  active ? "border-brand text-brand" : "border-transparent text-body hover:text-ink",
                 )}
               >
                 {tab.label}

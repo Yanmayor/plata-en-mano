@@ -6,7 +6,7 @@ const BASE =
   "inline-flex items-center justify-center gap-2 rounded-full font-medium whitespace-nowrap transition-colors disabled:opacity-45 [&_svg]:size-4.5 [&_svg]:shrink-0";
 const SIZES = { sm: "h-9 px-4 text-sm", md: "h-11 px-6 text-[15px]", lg: "h-13 px-8 text-base" };
 const VARIANTS = {
-  primary: "bg-action text-white hover:bg-action-deep",
+  primary: "bg-brand text-white hover:bg-brand-deep",
   outline: "border border-ink/20 bg-white text-ink hover:border-ink/50",
   ghost: "text-body hover:bg-field hover:text-ink",
   danger: "bg-bad text-white hover:bg-bad/90",
