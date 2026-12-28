@@ -80,7 +80,7 @@ export function RoleSwitcher() {
                 onClick={() => (active ? setOpen(false) : enter(target!))}
                 className={cx(
                   "flex w-full items-center justify-between rounded-control px-3 py-2.5 text-left text-[15px] font-medium transition-colors",
-                  active ? "bg-brand text-white" : "hover:bg-field",
+                  active ? "bg-action text-white" : "hover:bg-field",
                 )}
               >
                 {ROLES[role].label}

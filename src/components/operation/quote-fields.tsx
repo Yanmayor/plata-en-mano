@@ -39,7 +39,7 @@ export function QuoteFields({ value, onValue }: { value: QuoteDraft; onValue(val
         {limits.autoAmount > 0 && (
           <p className="mt-2.5 text-sm text-body">
             Podés pedir hasta{" "}
-            <button type="button" className="font-medium text-brand hover:underline" onClick={() => set({ amount: limits.autoAmount })}>
+            <button type="button" className="font-medium text-action hover:underline" onClick={() => set({ amount: limits.autoAmount })}>
               {money(limits.autoAmount, value.currency)}
             </button>
             {limits.maxAmount > limits.autoAmount && <>, o hasta {money(limits.maxAmount, value.currency)} si lo evalúa un asesor</>}.

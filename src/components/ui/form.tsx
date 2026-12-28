@@ -108,7 +108,7 @@ export function Chips<T extends string | number>({
             />
             <span
               className={cx(
-                "flex items-center rounded-control bg-field font-medium text-body transition-colors hover:text-ink peer-checked:bg-brand peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand",
+                "flex items-center rounded-control bg-field font-medium text-body transition-colors hover:text-ink peer-checked:bg-action peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand",
                 size === "sm" ? "h-9 px-3.5 text-sm" : "h-11 px-4.5 text-[15px]",
               )}
             >
