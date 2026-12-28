@@ -138,7 +138,7 @@ function RequestForm({ onSent }: { onSent(): void }) {
             </div>
           )}
           <Button type="submit" size="lg" className="mt-7 w-full" disabled={busy}>
-            Solicitar aprobación
+            {busy ? "Enviando…" : "Solicitar aprobación"}
           </Button>
         </Card>
       </form>

@@ -42,3 +42,4 @@ next-env.d.ts
 
 # usuarios de prueba y otros archivos solo de esta computadora
 *.local.md
+supabase/.temp/

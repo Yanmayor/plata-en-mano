@@ -171,7 +171,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
               <p className="text-body">Completá el valor del auto y el monto a financiar para ver el anticipo y la cuota.</p>
             )}
           </div>
-          <Button type="submit" size="lg" className="mt-7 w-full" disabled={busy}>Enviar solicitud</Button>
+          <Button type="submit" size="lg" className="mt-7 w-full" disabled={busy}>{busy ? "Enviando…" : "Enviar solicitud"}</Button>
         </Card>
       </form>
     </>

@@ -1,4 +1,5 @@
 import "server-only";
+import { connection } from "next/server";
 import { fromRow } from "./data/rows";
 import { createSupabaseSource } from "./data/supabase-source";
 import { documentKindsFor } from "./domain/pipeline";
@@ -8,6 +9,8 @@ import { adminClient, sessionClient } from "./supabase/server";
 
 /** Persona conectada y activa. El rol sale de la base, nunca del navegador. */
 export async function currentUser(): Promise<User | null> {
+  // La sesión depende de la hora (puede vencer), así que nunca se prepara de antemano.
+  await connection();
   const { data } = await (await sessionClient()).auth.getClaims();
   if (!data) return null;
   const { data: row, error } = await adminClient().from("profiles").select("*").eq("auth_id", data.claims.sub).maybeSingle();

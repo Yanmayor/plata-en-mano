@@ -85,8 +85,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
 
   /** Asesor activo que tiene asignada la operación. */
   async function assigned(actorId: string, operationId: string) {
-    const actor = await actorOf(actorId, "asesor");
-    const op = await operationOf(operationId);
+    const [actor, op] = await Promise.all([actorOf(actorId, "asesor"), operationOf(operationId)]);
     ensure(op.advisorId === actor.id, "Primero tomá la operación para poder gestionarla.");
     return { actor, op };
   }
@@ -183,8 +182,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
     /* ---------- Solicitudes ---------- */
 
     async createOperation(actorId: string, input: NewOperation): Promise<Operation> {
-      const actor = await actorOf(actorId, "cliente", "concesionaria");
-      const settings = await settingsOf();
+      const [actor, settings] = await Promise.all([actorOf(actorId, "cliente", "concesionaria"), settingsOf()]);
       const isDealer = actor.role === "concesionaria";
       ensure(!isDealer || input.type === "compra", "La concesionaria solo puede financiar compras.");
       ensure(settings.currencies.includes(input.currency), "Esa moneda no está disponible.");
@@ -229,10 +227,12 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
         await ds.users.update(actor.id, { ...mine, clientType: input.clientType });
       }
 
-      const stored = new Map(
-        await Promise.all(files.map(async ([kind, file]) => [kind, await ds.files.confirm(file)] as const)),
-      );
-      const codes = (await ds.operations.list()).map((op) => Number(op.code.slice(3)));
+      const [operations, ...confirmed] = await Promise.all([
+        ds.operations.list(),
+        ...files.map(async ([kind, file]) => [kind, await ds.files.confirm(file)] as const),
+      ]);
+      const stored = new Map(confirmed);
+      const codes = operations.map((op) => Number(op.code.slice(3)));
       const op = await ds.operations.create({
         code: `PM-${Math.max(1000, ...codes) + 1}`,
         type: input.type,
@@ -259,8 +259,9 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
         createdAt: iso(),
         updatedAt: iso(),
       });
-      await Promise.all(
-        documentKindsFor(op.type).map((kind) => {
+      await Promise.all([
+        log(op.id, actor.id, "Solicitud recibida", { status: "en_revision" }),
+        ...documentKindsFor(op.type).map((kind) => {
           const file = stored.get(kind);
           return ds.documents.create({
             operationId: op.id,
@@ -273,8 +274,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
             updatedAt: file ? iso() : null,
           });
         }),
-      );
-      await log(op.id, actor.id, "Solicitud recibida", { status: "en_revision" });
+      ]);
       return op;
     },
 
