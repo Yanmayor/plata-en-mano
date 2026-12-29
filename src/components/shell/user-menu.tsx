@@ -67,7 +67,7 @@ export function UserMenu() {
   );
 }
 
-/** Cambia de usuario de ejemplo sin pasar por el ingreso, solo mientras se desarrolla. */
+/** Cambia de usuario de ejemplo sin pasar por el ingreso, solo en las versiones de prueba. */
 function SwitchRole() {
   const { me } = usePlatform();
   const [state, action, pending] = useActionState(signInAs, {});

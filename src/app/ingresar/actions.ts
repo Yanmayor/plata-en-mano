@@ -45,7 +45,7 @@ export async function signIn(_previous: AccessState, form: FormData): Promise<Ac
   redirect(ROLES[me.role].home);
 }
 
-/** Abre la sesión del usuario de ejemplo de un rol. Publicada, no hace nada. */
+/** Abre la sesión del usuario de ejemplo de un rol. En la página principal no hace nada. */
 export async function signInAs(_previous: AccessState, form: FormData): Promise<AccessState> {
   if (!TEST_ACCESS) return { error: "Ingresá con tu contraseña." };
   const role = ROLE_LIST.find((r) => r === read(form, "role"));
