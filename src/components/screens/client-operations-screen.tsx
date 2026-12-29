@@ -2,6 +2,7 @@
 
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
+import { isCancelled } from "@/lib/domain/dealer-request";
 import { usePlatform } from "@/components/platform-provider";
 import { ButtonLink } from "@/components/ui/button";
 import { Empty, PageHeader, StatusBadge } from "@/components/ui/display";
@@ -29,13 +30,13 @@ export function ClientOperationsScreen() {
             return (
               <li key={op.id} className="group relative grid gap-4 rounded-card border border-line bg-white p-5 shadow-card transition-colors hover:border-ink/25 sm:grid-cols-[1fr_auto_auto] sm:items-center sm:gap-10 sm:p-7">
                 <div>
-                  <StatusBadge status={op.status} />
+                  <StatusBadge op={op} />
                   <h2 className="mt-3 text-xl tracking-tight">
                     <Link href={`/operaciones/${op.id}`} className="after:absolute after:inset-0 after:rounded-card">
                       {vehicleName(op)} {op.vehicle.year}
                     </Link>
                   </h2>
-                  <p className="mt-1 max-w-[56ch] text-[15px] text-body">{STATUS[op.status].client}</p>
+                  <p className="mt-1 max-w-[56ch] text-[15px] text-body">{isCancelled(op) ? op.rejectionReason : STATUS[op.status].client}</p>
                 </div>
                 <div className="sm:text-right">
                   <p className="text-2xl font-medium tracking-tight">{money(op.amount, op.currency)}</p>

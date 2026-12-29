@@ -51,7 +51,7 @@ function PayoutTable({ operations, released }: { operations: OperationView[]; re
             </Link>
             <span className="block text-sm text-body">{op.client.name} · {op.code}</span>
           </span>
-          <span className="hidden sm:block">{!released && <StatusBadge status={op.status} />}</span>
+          <span className="hidden sm:block">{!released && <StatusBadge op={op} />}</span>
           <span className="tnum text-right text-lg font-medium">{money(op.amount, op.currency)}</span>
         </li>
       ))}

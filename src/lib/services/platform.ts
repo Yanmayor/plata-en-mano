@@ -2,6 +2,7 @@ import type { DataSource, Upload } from "../data/source";
 import { SETTINGS_ID } from "../data/source";
 import { chargesOf, quote, repriced, tableFor } from "../domain/credit";
 import { argentinaDay } from "../domain/dates";
+import { acceptsChanges, CANCELLED_BY, CHANGE_REQUESTED, isCancelled, isPending, sentByDealer, type RequestEdit } from "../domain/dealer-request";
 import { DOCUMENTS, documentKindsFor, isOpen, previousStage, STATUS } from "../domain/pipeline";
 import type {
   ClientType,
@@ -26,6 +27,8 @@ import {
   normalizeCuit,
   normalizePlate,
 } from "../domain/validation";
+import { money, plate as showPlate } from "../format";
+import { CLIENT_TYPES } from "../roles";
 
 /** Error de una regla de negocio. El mensaje se muestra tal cual en pantalla. */
 export class RuleError extends Error {}
@@ -166,6 +169,21 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
     ensure(result.status !== "incompleta", "Completá el valor del auto, el monto y el plazo.");
     ensure(result.status !== "excede", `Financiamos hasta el ${settings.maxLtv}% del valor del auto.`);
     return result;
+  }
+
+  /** Qué cambió y cómo estaba antes, para que el historial conserve el original. */
+  function changesOf(op: Operation, next: Pick<Operation, "vehicle" | "vehicleValue" | "amount" | "term" | "clientType">): string[] {
+    const car = ({ brand, model, year }: Vehicle) => `${brand} ${model} ${year}`;
+    const cash = (value: number) => money(value, op.currency);
+    const pairs: [string, string, string][] = [
+      ["auto", car(op.vehicle), car(next.vehicle)],
+      ["patente", showPlate(op.vehicle.plate), showPlate(next.vehicle.plate)],
+      ["valor del auto", cash(op.vehicleValue), cash(next.vehicleValue)],
+      ["monto", cash(op.amount), cash(next.amount)],
+      ["plazo", `${op.term} cuotas`, `${next.term} cuotas`],
+      ["tipo de cliente", CLIENT_TYPES[op.clientType], CLIENT_TYPES[next.clientType]],
+    ];
+    return pairs.filter(([, before, after]) => before !== after).map(([label, before, after]) => `${label} de ${before} a ${after}`);
   }
 
   async function removeOperation(id: string) {
@@ -314,7 +332,11 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
         actor.role === "asesor" ? op.advisorId === actor.id : op.dealerId === actor.dealerId,
         "No tenés acceso a esta operación.",
       );
-      ensure(["en_revision", "aprobada", "documentacion"].includes(op.status), "La prenda ya está en trámite: el auto no se puede cambiar.");
+      ensure(
+        actor.role === "asesor" || !sentByDealer(op) || isPending(op),
+        "Ya la está trabajando un asesor. Pedí el cambio desde Mis pedidos.",
+      );
+      ensure(acceptsChanges(op), "La prenda ya está en trámite: el auto no se puede cambiar.");
       ensure(input.vehicleValue === op.vehicleValue || op.status === "en_revision", "El valor del auto solo se cambia durante la revisión.");
       const vehicle = checkVehicle(input.vehicle, op.type === "garantia");
       const changed =
@@ -326,6 +348,46 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       await log(id, actor.id, "Datos del auto actualizados");
     },
 
+    /**
+     * La concesionaria corrige un pedido suyo. Si nadie lo tomó, se cambia y se vuelve a evaluar.
+     * Si ya está en proceso, el pedido queda como estaba y el cambio se anota en el historial.
+     */
+    async editRequest(actorId: string, id: string, input: RequestEdit): Promise<"editado" | "pedido" | "igual"> {
+      const actor = await actorOf(actorId, "concesionaria");
+      const [op, settings] = await Promise.all([operationOf(id), settingsOf()]);
+      ensure(op.dealerId === actor.dealerId && sentByDealer(op), "No tenés acceso a este pedido.");
+      ensure(acceptsChanges(op), "Este pedido ya no se puede cambiar. Hablá con tu asesor.");
+      ensure(input.term && (settings.terms.includes(input.term) || input.term === op.term), "Elegí un plazo disponible.");
+      ensure(input.clientType in CLIENT_TYPES, "Elegí el tipo de cliente.");
+      const result = checkAmounts({ ...input, currency: op.currency }, settings);
+      const note = input.note.trim();
+      ensure(note.length <= 300, "El comentario puede tener hasta 300 letras.");
+      const next = {
+        vehicle: checkVehicle(input.vehicle, false),
+        vehicleValue: input.vehicleValue!,
+        amount: input.amount!,
+        term: input.term,
+        clientType: input.clientType,
+      };
+      const changes = changesOf(op, next);
+      if (!changes.length && !note) return "igual";
+
+      if (!isPending(op)) {
+        await log(op.id, actor.id, CHANGE_REQUESTED + [...changes, ...(note ? [`"${note}"`] : [])].join("; "));
+        return "pedido";
+      }
+      if (changes.length) {
+        const charges = repriced(op, next.amount, next.term, tableFor(await ds.dealerRates.list(), op));
+        await ds.operations.update(op.id, { ...next, requestedAmount: next.amount, ...charges, updatedAt: iso() });
+        const reviewed = next.amount !== op.amount || next.vehicleValue !== op.vehicleValue || next.term !== op.term;
+        const outcome = result.status === "automatica" ? "está dentro del monto automático" : "por el monto, la tiene que evaluar un asesor";
+        await log(op.id, actor.id, `Pedido editado: ${changes.join("; ")}.${reviewed ? ` Se volvió a evaluar: ${outcome}.` : ""}`);
+      }
+      if (note) await log(op.id, actor.id, `${CHANGE_REQUESTED}"${note}"`);
+      return "editado";
+    },
+
+    /** Lo que mandó una concesionaria no se borra: queda cancelado, con su historial. */
     async cancelOperation(actorId: string, id: string) {
       const actor = await actorOf(actorId, "cliente", "concesionaria", "admin");
       const op = await operationOf(id);
@@ -334,6 +396,12 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       } else {
         ensure(actor.role === "cliente" ? op.clientId === actor.id : op.createdBy === actor.id, "Solo puede cancelarla quien la pidió.");
         ensure(op.status === "en_revision", "Ya no se puede cancelar desde acá. Hablá con tu asesor.");
+      }
+      if (actor.role !== "admin" && sentByDealer(op)) {
+        const reason = actor.role === "cliente" ? CANCELLED_BY.cliente : CANCELLED_BY.concesionaria;
+        await ds.operations.update(op.id, { status: "rechazada", rejectionReason: reason, updatedAt: iso() });
+        await log(op.id, actor.id, reason.slice(0, -1), { status: "rechazada" });
+        return;
       }
       await removeOperation(id);
     },
@@ -425,7 +493,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
 
     async goBack(actorId: string, id: string) {
       const { actor, op } = await assigned(actorId, id);
-      const target = previousStage(op.status);
+      const target = isCancelled(op) ? null : previousStage(op.status);
       ensure(target, "Esta operación no puede volver atrás.");
       const patch: Partial<Operation> =
         target === "en_revision"

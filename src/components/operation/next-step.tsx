@@ -8,6 +8,7 @@ import { Card, Facts } from "@/components/ui/display";
 import { Dialog, DialogForm } from "@/components/ui/dialog";
 import { Field, Input, Textarea } from "@/components/ui/form";
 import { addBusinessDays, toDay } from "@/lib/domain/dates";
+import { isCancelled, sentByDealer } from "@/lib/domain/dealer-request";
 import { CLIENT_DOCUMENTS, previousStage, STATUS } from "@/lib/domain/pipeline";
 import { longDate, money } from "@/lib/format";
 import { ROLES } from "@/lib/roles";
@@ -39,7 +40,10 @@ export function NextStep({ op }: { op: OperationView }) {
     (d) => (d.status === "pendiente" || d.status === "observado") && (op.status !== "en_revision" || CLIENT_DOCUMENTS.includes(d.kind)),
   ).length;
   const receiver = op.type === "garantia" ? op.client.name : (op.dealer?.name ?? "el vendedor del auto");
-  const back = previousStage(op.status);
+  const cancelled = isCancelled(op);
+  const back = cancelled ? null : previousStage(op.status);
+  // Lo que mandó una concesionaria se cancela y queda guardado. El resto se borra.
+  const keeps = me.role !== "admin" && sentByDealer(op);
   const cancellable =
     me.role === "admin"
       ? op.status !== "liberada"
@@ -118,13 +122,18 @@ export function NextStep({ op }: { op: OperationView }) {
     );
   }
 
+  if (cancelled) {
+    title = "Solicitud cancelada";
+    body = `${op.rejectionReason} Queda guardada con su historial.`;
+  }
+
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-x-10 gap-y-5">
         <div className="max-w-[56ch] flex-1 basis-72">
           <h2 className="text-2xl tracking-tight">{title}</h2>
           <p className="mt-1.5 text-body">{body}</p>
-          {op.rejectionReason && me.role !== "concesionaria" && <p className="mt-3 rounded-control bg-bad-soft px-4 py-3 text-[15px]">{op.rejectionReason}</p>}
+          {op.rejectionReason && !cancelled && me.role !== "concesionaria" && <p className="mt-3 rounded-control bg-bad-soft px-4 py-3 text-[15px]">{op.rejectionReason}</p>}
         </div>
         {actions && <div className="flex flex-wrap gap-3">{actions}</div>}
       </div>
@@ -210,11 +219,14 @@ export function NextStep({ op }: { op: OperationView }) {
             onClose={close}
             onSubmit={async () => {
               const done = await run(() => api.cancelOperation(me.id, op.id), me.role === "admin" ? "Operación eliminada." : "Solicitud cancelada.");
+              if (done.ok && keeps) return close();
               if (done.ok) router.replace(me.role === "cliente" ? "/cliente/solicitudes" : me.role === "admin" ? "/admin/operaciones" : ROLES[me.role].home);
             }}
           >
             <p className="text-body">
-              Se borran la operación {op.code} del {vehicleName(op)}, sus documentos y su historial. No se puede deshacer.
+              {keeps
+                ? `La solicitud ${op.code} del ${vehicleName(op)} no sigue adelante. Queda guardada como cancelada y no se puede reabrir.`
+                : `Se borran la operación ${op.code} del ${vehicleName(op)}, sus documentos y su historial. No se puede deshacer.`}
             </p>
           </DialogForm>
         </Dialog>

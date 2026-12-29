@@ -40,14 +40,15 @@ function Car({ lights }: { lights: boolean }) {
 }
 
 /** El avance de la operación, contado como un viaje: el auto está en la etapa actual. */
-export function Road({ status }: { status: OperationStatus }) {
+export function Road({ status, cancelled }: { status: OperationStatus; cancelled?: boolean }) {
   const rejected = status === "rechazada";
+  const closed = cancelled ? "cancelada" : "rechazada";
   const index = rejected ? 0 : STAGES.indexOf(status);
   const at = (i: number) => `${(i / (STAGES.length - 1)) * 100}%`;
   return (
     <div>
       <p className="sr-only">
-        {rejected ? "Solicitud rechazada." : `Etapa ${index + 1} de ${STAGES.length}: ${STATUS[status].label}.`}
+        {rejected ? `Solicitud ${closed}.` : `Etapa ${index + 1} de ${STAGES.length}: ${STATUS[status].label}.`}
       </p>
       <div aria-hidden className="mx-12 sm:mx-20">
         <div className="relative h-24">
@@ -82,12 +83,12 @@ export function Road({ status }: { status: OperationStatus }) {
               )}
               style={{ left: at(i) }}
             >
-              {rejected && i === 0 ? "Rechazada" : STATUS[stage].label}
+              {rejected && i === 0 ? (cancelled ? "Cancelada" : "Rechazada") : STATUS[stage].label}
             </li>
           ))}
         </ol>
         <p className="text-center text-sm text-white/80 md:hidden">
-          {rejected ? "Solicitud rechazada" : `Etapa ${index + 1} de ${STAGES.length}`}
+          {rejected ? `Solicitud ${closed}` : `Etapa ${index + 1} de ${STAGES.length}`}
         </p>
       </div>
     </div>

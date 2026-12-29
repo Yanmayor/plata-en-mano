@@ -1,5 +1,6 @@
 import { loanPosition } from "./domain/credit";
 import { daysBetween } from "./domain/dates";
+import { isCancelled } from "./domain/dealer-request";
 import { isOpen, STAGES } from "./domain/pipeline";
 import type { Currency, Operation } from "./domain/types";
 
@@ -41,7 +42,7 @@ export function portfolioMetrics(operations: Operation[], currency: Currency, no
 }
 
 export function processMetrics(operations: Operation[]) {
-  const resolved = operations.filter((op) => op.approvedAt || op.status === "rechazada");
+  const resolved = operations.filter((op) => op.approvedAt || (op.status === "rechazada" && !isCancelled(op)));
   const approved = operations.filter((op) => op.approvedAt);
   const released = operations.filter((op) => op.releasedAt);
   return {

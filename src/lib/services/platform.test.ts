@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createMemorySource } from "../data/memory-source";
 import type { DataSource } from "../data/source";
 import { chargesOf, installmentOf, loanPosition, paymentOf, quote, scheduleOf } from "../domain/credit";
-import type { RateTable } from "../domain/types";
+import { requestStateOf, type RequestEdit } from "../domain/dealer-request";
+import { isOpen } from "../domain/pipeline";
+import type { Operation, RateTable } from "../domain/types";
 import { addMonths, toDay } from "../domain/dates";
 import { isValidCuit, isValidPlate } from "../domain/validation";
 import { createPlatform, type NewOperation, type Platform } from "./platform";
@@ -252,6 +254,61 @@ describe("solicitudes", () => {
     await api.cancelOperation("u-lucia", op.id);
     expect((await ds.documents.list()).filter((d) => d.operationId === op.id)).toEqual([]);
     expect(await ds.operations.get(op.id)).toBeNull();
+  });
+});
+
+describe("pedidos de la concesionaria", () => {
+  const sent = async () => api.createOperation("u-norte", await luciaRequest());
+  const edit = (op: Operation, patch: Partial<RequestEdit> = {}): RequestEdit => ({
+    vehicle: op.vehicle, vehicleValue: op.vehicleValue, amount: op.amount, term: op.term, clientType: op.clientType, note: "", ...patch,
+  });
+  const history = async (id: string) => (await ds.events.list()).filter((e) => e.operationId === id).map((e) => e.message);
+
+  it("pendiente: se edita, se vuelve a evaluar y el historial guarda lo anterior", async () => {
+    const table: RateTable = { ranges: [{ upTo: 4_000, rate: 4 }, { upTo: null, rate: 3 }], openingFee: 90, installmentFee: 10, rounding: 5 };
+    await api.updateDealerRates("u-admin", "d-norte", { USD: table });
+    const op = await sent();
+    expect(requestStateOf(op)).toBe("pendiente");
+    expect(await api.editRequest("u-norte", op.id, edit(op, { amount: 5_000 }))).toBe("editado");
+    const after = (await ds.operations.get(op.id))!;
+    expect(after).toMatchObject({ amount: 5_000, requestedAmount: 5_000, advisorId: null, status: "en_revision" });
+    expect(after).toMatchObject(chargesOf(table, 5_000, op.term));
+    expect((await history(op.id)).at(-1)).toBe("Pedido editado: monto de US$ 4.000 a US$ 5.000. Se volvió a evaluar: por el monto, la tiene que evaluar un asesor.");
+  });
+
+  it("en proceso: el cambio queda anotado y el pedido no se toca", async () => {
+    const op = await sent();
+    await api.takeOperation("u-ana", op.id);
+    const before = (await ds.operations.get(op.id))!;
+    expect(requestStateOf(before)).toBe("proceso");
+    expect(await api.editRequest("u-norte", op.id, edit(op, { amount: 5_000, note: "Cambió el celular" }))).toBe("pedido");
+    expect(await ds.operations.get(op.id)).toEqual(before);
+    expect((await history(op.id)).at(-1)).toBe('Pidió un cambio: monto de US$ 4.000 a US$ 5.000; "Cambió el celular"');
+    await expect(api.updateVehicle("u-norte", op.id, { vehicle: { ...op.vehicle, year: 2020 }, vehicleValue: op.vehicleValue })).rejects.toThrow("Mis pedidos");
+  });
+
+  it("guardar sin cambios no suma nada, y no acepta datos inválidos ni pedidos ajenos", async () => {
+    const op = await sent();
+    const count = (await history(op.id)).length;
+    expect(await api.editRequest("u-norte", op.id, edit(op))).toBe("igual");
+    await expect(api.editRequest("u-norte", op.id, edit(op, { amount: 9_000 }))).rejects.toThrow("Financiamos hasta");
+    await expect(api.editRequest("u-norte", op.id, edit(op, { vehicle: { ...op.vehicle, plate: "AE12" } }))).rejects.toThrow("patente");
+    await expect(api.editRequest("u-lucia", op.id, edit(op))).rejects.toThrow("Tu rol");
+    await ds.operations.update(op.id, { dealerId: "d-costa" });
+    await expect(api.editRequest("u-norte", op.id, edit(op))).rejects.toThrow("acceso");
+    expect(await history(op.id)).toHaveLength(count);
+  });
+
+  it("cancelar no borra nada, sale de la cola y no se puede reabrir ni editar", async () => {
+    const op = await sent();
+    await api.cancelOperation("u-norte", op.id);
+    const after = (await ds.operations.get(op.id))!;
+    expect(requestStateOf(after)).toBe("cancelado");
+    expect(isOpen(after.status)).toBe(false);
+    expect((await ds.documents.list()).some((d) => d.operationId === op.id)).toBe(true);
+    expect((await history(op.id)).at(-1)).toBe("Cancelada por la concesionaria");
+    await expect(api.takeOperation("u-ana", op.id)).rejects.toThrow("cerrada");
+    await expect(api.editRequest("u-norte", op.id, edit(op, { amount: 5_000 }))).rejects.toThrow("ya no se puede");
   });
 });
 

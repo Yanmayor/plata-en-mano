@@ -39,7 +39,7 @@ export function AdvisorQueueScreen() {
                 <div>
                   <div className="mb-3 flex flex-wrap gap-2">
                     <Badge tone={i === 0 ? "warn" : "idle"}>{waiting(elapsed(op.createdAt, data.now))}</Badge>
-                    {op.status !== "en_revision" && <StatusBadge status={op.status} />}
+                    {op.status !== "en_revision" && <StatusBadge op={op} />}
                   </div>
                   <h2 className="text-xl tracking-tight">
                     <Link href={`/operaciones/${op.id}`} className="hover:text-brand">{op.client.name}</Link>

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { STATUS, type Tone } from "@/lib/domain/pipeline";
-import type { OperationStatus } from "@/lib/domain/types";
+import { statusLabel } from "@/lib/domain/dealer-request";
+import type { Tone } from "@/lib/domain/pipeline";
+import type { Operation } from "@/lib/domain/types";
 import { cx } from "@/lib/format";
 
 const TONES: Record<Tone | "idle", string> = {
@@ -19,8 +20,9 @@ export function Badge({ tone, children }: { tone: Tone | "idle"; children: React
   );
 }
 
-export function StatusBadge({ status }: { status: OperationStatus }) {
-  return <Badge tone={STATUS[status].tone}>{STATUS[status].label}</Badge>;
+export function StatusBadge({ op }: { op: Pick<Operation, "status" | "rejectionReason"> }) {
+  const { label, tone } = statusLabel(op);
+  return <Badge tone={tone}>{label}</Badge>;
 }
 
 export function Card({ title, action, children, className }: { title?: string; action?: ReactNode; children: ReactNode; className?: string }) {
