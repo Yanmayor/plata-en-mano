@@ -12,7 +12,7 @@ import { usePlatform } from "@/components/platform-provider";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, Empty } from "@/components/ui/display";
 import { paymentOf } from "@/lib/domain/credit";
-import { isCancelled } from "@/lib/domain/dealer-request";
+import { isCancelled, reviewLabel } from "@/lib/domain/dealer-request";
 import { money } from "@/lib/format";
 import { CLIENT_TYPES, ROLES } from "@/lib/roles";
 import { operationsFor, vehicleName } from "@/lib/selectors";
@@ -47,7 +47,7 @@ export function OperationScreen() {
             <p className="mt-2 text-white/70">{op.term} cuotas de {money(paymentOf(op.amount, op, op.term), op.currency)}</p>
           </div>
         </div>
-        <Road status={op.status} cancelled={isCancelled(op)} />
+        <Road status={op.status} cancelled={isCancelled(op)} review={me.role === "concesionaria" ? reviewLabel(op)?.label : undefined} />
       </section>
 
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_360px]">

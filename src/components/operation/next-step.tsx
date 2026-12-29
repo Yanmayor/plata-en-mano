@@ -8,13 +8,14 @@ import { Card, Facts } from "@/components/ui/display";
 import { Dialog, DialogForm } from "@/components/ui/dialog";
 import { Field, Input, Textarea } from "@/components/ui/form";
 import { addBusinessDays, toDay } from "@/lib/domain/dates";
-import { isCancelled, sentByDealer } from "@/lib/domain/dealer-request";
+import { acceptsChanges, isCancelled, isPending, reviewLabel, sentByDealer } from "@/lib/domain/dealer-request";
 import { CLIENT_DOCUMENTS, previousStage, STATUS } from "@/lib/domain/pipeline";
 import { longDate, money } from "@/lib/format";
 import { ROLES } from "@/lib/roles";
 import { vehicleName, type OperationView } from "@/lib/selectors";
+import { RequestDialog } from "./request-dialog";
 
-type Modal = "aprobar" | "rechazar" | "fecha" | "inscribir" | "liberar" | "volver" | "cancelar" | null;
+type Modal = "aprobar" | "rechazar" | "fecha" | "inscribir" | "liberar" | "volver" | "cancelar" | "cambio" | null;
 
 /** Qué pasa ahora con la operación y qué puede hacer cada rol. */
 export function NextStep({ op }: { op: OperationView }) {
@@ -114,6 +115,11 @@ export function NextStep({ op }: { op: OperationView }) {
       liberada: `Se liberaron ${money(op.amount, op.currency)} para ${receiver}.`,
       rechazada: "La solicitud no fue aprobada.",
     }[op.status];
+  } else if (me.role === "concesionaria" && sentByDealer(op) && acceptsChanges(op)) {
+    const pending = isPending(op);
+    title = reviewLabel(op)?.label ?? title;
+    if (pending) body = "Todavía no la tomó ningún asesor. La podés editar. No entregues el auto.";
+    actions = <Button variant="outline" onClick={() => open("cambio")}>{pending ? "Editar" : "Pedir un cambio"}</Button>;
   } else if (me.role === "cliente" && toLoad > 0 && ["en_revision", "aprobada", "documentacion"].includes(op.status)) {
     actions = (
       <a href={`#documentos-${op.id}`} className="inline-flex h-11 items-center rounded-full bg-brand px-6 text-[15px] font-medium text-white hover:bg-brand-deep">
@@ -163,6 +169,7 @@ export function NextStep({ op }: { op: OperationView }) {
         </div>
       )}
 
+      {modal === "cambio" && <RequestDialog op={op} onClose={close} />}
       {modal === "aprobar" && (
         <Dialog title="Aprobar crédito" onClose={close}>
           <DialogForm submit="Aprobar crédito" onClose={close} onSubmit={() => finish(() => api.approve(me.id, op.id, date), "Crédito aprobado.")}>

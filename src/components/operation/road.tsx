@@ -40,7 +40,8 @@ function Car({ lights }: { lights: boolean }) {
 }
 
 /** El avance de la operación, contado como un viaje: el auto está en la etapa actual. */
-export function Road({ status, cancelled }: { status: OperationStatus; cancelled?: boolean }) {
+export function Road({ status, cancelled, review }: { status: OperationStatus; cancelled?: boolean; /** Otro nombre para la primera etapa. */ review?: string }) {
+  const label = (stage: OperationStatus) => (stage === "en_revision" && review) || STATUS[stage].label;
   const rejected = status === "rechazada";
   const closed = cancelled ? "cancelada" : "rechazada";
   const index = rejected ? 0 : STAGES.indexOf(status);
@@ -48,7 +49,7 @@ export function Road({ status, cancelled }: { status: OperationStatus; cancelled
   return (
     <div>
       <p className="sr-only">
-        {rejected ? `Solicitud ${closed}.` : `Etapa ${index + 1} de ${STAGES.length}: ${STATUS[status].label}.`}
+        {rejected ? `Solicitud ${closed}.` : `Etapa ${index + 1} de ${STAGES.length}: ${label(status)}.`}
       </p>
       <div aria-hidden className="mx-12 sm:mx-20">
         <div className="relative h-24">
@@ -83,7 +84,7 @@ export function Road({ status, cancelled }: { status: OperationStatus; cancelled
               )}
               style={{ left: at(i) }}
             >
-              {rejected && i === 0 ? (cancelled ? "Cancelada" : "Rechazada") : STATUS[stage].label}
+              {rejected && i === 0 ? (cancelled ? "Cancelada" : "Rechazada") : label(stage)}
             </li>
           ))}
         </ol>

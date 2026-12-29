@@ -86,7 +86,7 @@ export function OperationsList({ operations }: { operations: OperationView[] }) 
                     {showDealer && <td className="hidden lg:table-cell">{op.dealer?.name ?? <span className="text-body">Particular</span>}</td>}
                     {showAdvisor && <td className="hidden lg:table-cell">{op.advisor?.name ?? <span className="text-body">Sin asignar</span>}</td>}
                     <td className="tnum text-right whitespace-nowrap">{money(op.amount, op.currency)}</td>
-                    <td><StatusBadge op={op} /></td>
+                    <td><StatusBadge op={op} dealer={!showDealer} /></td>
                     <td className="text-right whitespace-nowrap text-body">{shortDate(op.createdAt)}</td>
                   </tr>
                 ))}
@@ -103,7 +103,7 @@ export function OperationsList({ operations }: { operations: OperationView[] }) 
                   <span className="tnum font-medium whitespace-nowrap">{money(op.amount, op.currency)}</span>
                 </div>
                 <p className="mt-0.5 mb-3 text-sm text-body">{op.client.name} · {op.code}</p>
-                <StatusBadge op={op} />
+                <StatusBadge op={op} dealer={!showDealer} />
               </li>
             ))}
           </ul>

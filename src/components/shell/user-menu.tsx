@@ -45,7 +45,7 @@ export function UserMenu() {
       >
         <span className="sr-only">Tu cuenta: </span>
         <span className="text-sm font-medium">{ROLES[me.role].label}</span>
-        <span className="hidden max-w-36 truncate border-l border-line pl-2.5 text-sm text-body md:block">{me.name}</span>
+        <span className="hidden max-w-36 truncate border-l border-line pl-2.5 text-sm text-body md:block lg:hidden xl:block">{me.name}</span>
         <ChevronDown className={cx("size-4 text-body transition-transform", open && "rotate-180")} aria-hidden />
       </button>
       {open && (

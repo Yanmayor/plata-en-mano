@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { statusLabel } from "@/lib/domain/dealer-request";
+import { reviewLabel, statusLabel } from "@/lib/domain/dealer-request";
 import type { Tone } from "@/lib/domain/pipeline";
 import type { Operation } from "@/lib/domain/types";
 import { cx } from "@/lib/format";
@@ -20,8 +20,8 @@ export function Badge({ tone, children }: { tone: Tone | "idle"; children: React
   );
 }
 
-export function StatusBadge({ op }: { op: Pick<Operation, "status" | "rejectionReason"> }) {
-  const { label, tone } = statusLabel(op);
+export function StatusBadge({ op, dealer }: { op: Operation; dealer?: boolean }) {
+  const { label, tone } = (dealer && reviewLabel(op)) || statusLabel(op);
   return <Badge tone={tone}>{label}</Badge>;
 }
 

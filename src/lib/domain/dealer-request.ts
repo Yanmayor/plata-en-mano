@@ -45,6 +45,10 @@ export function requestStateOf(op: State): RequestState {
   return isPending(op) ? "pendiente" : "proceso";
 }
 
+/** Mientras se evalúa, la concesionaria ve lo mismo en todas las pantallas: Pendiente o En proceso. */
+export const reviewLabel = (op: Sent & State) =>
+  op.status === "en_revision" && sentByDealer(op) ? REQUEST_STATES[requestStateOf(op)] : null;
+
 export interface RequestEdit {
   vehicle: Vehicle;
   vehicleValue: number | null;

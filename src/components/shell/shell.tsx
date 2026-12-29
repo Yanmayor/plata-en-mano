@@ -30,7 +30,7 @@ export function Shell({ children }: { children: ReactNode }) {
             href={item.href}
             aria-current={active ? "page" : undefined}
             className={cx(
-              "rounded-full px-4 py-2 text-[15px] font-medium whitespace-nowrap transition-colors",
+              "rounded-full px-4 py-2 lg:px-3 xl:px-4 text-[15px] font-medium whitespace-nowrap transition-colors",
               active ? "bg-ink text-white" : "text-body hover:bg-field hover:text-ink",
             )}
           >

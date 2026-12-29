@@ -7,11 +7,10 @@ import { Button, ButtonAnchor } from "@/components/ui/button";
 import { Card, Facts } from "@/components/ui/display";
 import { Dialog, DialogForm } from "@/components/ui/dialog";
 import { Field, MoneyInput } from "@/components/ui/form";
-import { acceptsChanges, isPending, sentByDealer } from "@/lib/domain/dealer-request";
+import { acceptsChanges, sentByDealer } from "@/lib/domain/dealer-request";
 import type { Operation } from "@/lib/domain/types";
 import { cx, dateTime, mailto, money, plate, SYMBOL, whatsapp } from "@/lib/format";
 import type { OperationView } from "@/lib/selectors";
-import { RequestDialog } from "./request-dialog";
 import { toVehicle, VehicleFields } from "./vehicle-fields";
 
 export function Contact({ role, name, phone, email, op }: { role: string; name: string; phone: string; email: string; op: Pick<Operation, "code"> }) {
@@ -57,13 +56,12 @@ export function VehicleCard({ op }: { op: OperationView }) {
   const [editing, setEditing] = useState(false);
   const editable =
     acceptsChanges(op) &&
-    (me.role === "concesionaria" || (me.role === "asesor" && op.advisorId === me.id));
-  const request = me.role === "concesionaria" && sentByDealer(op);
+    // Lo que mandó la concesionaria se cambia desde el próximo paso o desde Mis pedidos.
+    ((me.role === "concesionaria" && !sentByDealer(op)) || (me.role === "asesor" && op.advisorId === me.id));
   return (
-    <Card title="El auto" action={editable && <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>{request && !isPending(op) ? "Pedir un cambio" : "Editar"}</Button>}>
+    <Card title="El auto" action={editable && <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Editar</Button>}>
       <Facts items={[["Marca", op.vehicle.brand], ["Modelo", op.vehicle.model], ["Año", op.vehicle.year], ["Patente", plate(op.vehicle.plate)], ["Valor", money(op.vehicleValue, op.currency)]]} />
-      {editing && request && <RequestDialog op={op} onClose={() => setEditing(false)} />}
-      {editing && !request && (
+      {editing && (
         <VehicleDialog
           op={op}
           onClose={() => setEditing(false)}
