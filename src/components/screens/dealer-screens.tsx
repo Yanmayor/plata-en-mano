@@ -6,16 +6,18 @@ import { useState } from "react";
 import { FundingSplit } from "@/components/operation/funding";
 import { OperationsList } from "@/components/operation/operations-list";
 import { QuoteFields } from "@/components/operation/quote-fields";
-import { EMPTY_VEHICLE, toVehicle, VehicleFields } from "@/components/operation/vehicle-fields";
+import { EMPTY_VEHICLE, toVehicle, VehicleFields, type VehicleDraft } from "@/components/operation/vehicle-fields";
 import { usePlatform, type QuoteDraft } from "@/components/platform-provider";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card, Empty, PageHeader, StatusBadge } from "@/components/ui/display";
 import { Field, Input } from "@/components/ui/form";
 import { useFreshForm } from "@/components/use-fresh-form";
+import { nameByCuit, vehiclePrice } from "@/lib/data/autofill-example";
 import { quote } from "@/lib/domain/credit";
 import { isOpen } from "@/lib/domain/pipeline";
 import type { Currency } from "@/lib/domain/types";
-import { exactMoney, longDate, money, percent } from "@/lib/format";
+import { isValidCuit, normalizeCuit } from "@/lib/domain/validation";
+import { cx, exactMoney, longDate, money, percent } from "@/lib/format";
 import { operationsFor, vehicleName, type OperationView } from "@/lib/selectors";
 
 export function DealerOperationsScreen() {
@@ -111,6 +113,24 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
   const result = quote(current, settings, table);
   const ready = result.status === "automatica" || result.status === "evaluacion";
 
+  const price = vehiclePrice(vehicle);
+  const vehicleDone = !!vehicle.brand.trim() && !!vehicle.model.trim() && vehicle.year.length === 4;
+  const personOf = (cuit: string) => nameByCuit(cuit) ?? (isValidCuit(cuit) ? (data.users.find((u) => u.cuit === normalizeCuit(cuit))?.name ?? null) : null);
+  const person = personOf(client.cuit);
+  const cuitDone = normalizeCuit(client.cuit).length >= 11;
+
+  // Lo que ya escribieron a mano no se pisa: solo se completa lo vacío o lo que se había completado solo.
+  function changeVehicle(next: VehicleDraft) {
+    setVehicle(next);
+    const nextPrice = vehiclePrice(next);
+    if (nextPrice !== price && (draft.vehicleValue === null || draft.vehicleValue === price)) setDraft({ ...draft, vehicleValue: nextPrice });
+  }
+  function changeCuit(cuit: string) {
+    const nextPerson = personOf(cuit);
+    const name = nextPerson !== person && (!client.name.trim() || client.name === person) ? (nextPerson ?? "") : client.name;
+    setClient({ ...client, cuit, name });
+  }
+
   async function submit() {
     setBusy(true);
     const created = await run(
@@ -134,7 +154,23 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
         className="grid items-start gap-6 lg:grid-cols-[1fr_400px]"
       >
         <div className="space-y-6">
-          <Card title="El auto"><VehicleFields value={vehicle} onValue={setVehicle} plateRequired={false} /></Card>
+          <Card title="El auto">
+            <VehicleFields value={vehicle} onValue={changeVehicle} plateRequired={false} />
+            <div aria-live="polite">
+              {price !== null ? (
+                <p className="mt-5 rounded-control bg-brand-soft px-4 py-3 text-[15px]">
+                  Valor de referencia: <strong className="font-medium">{money(price, currency)}</strong>.{" "}
+                  {draft.vehicleValue === price ? (
+                    "Ya lo completamos abajo y lo podés cambiar."
+                  ) : (
+                    <button type="button" className="font-medium text-brand hover:underline" onClick={() => setDraft({ ...draft, vehicleValue: price })}>Usar este valor</button>
+                  )}
+                </p>
+              ) : (
+                vehicleDone && <p className="mt-5 text-[15px] text-body">No tenemos un valor de referencia para este auto. Cargalo abajo.</p>
+              )}
+            </div>
+          </Card>
           <Card title="La financiación"><QuoteFields value={current} onValue={setDraft} /></Card>
           <Card title="Tu cliente">
             <div className="grid gap-5 sm:grid-cols-2">
@@ -142,7 +178,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                 <Input value={client.name} onChange={(e) => setClient({ ...client, name: e.target.value })} />
               </Field>
               <Field label="CUIT o CUIL">
-                <Input inputMode="numeric" value={client.cuit} onChange={(e) => setClient({ ...client, cuit: e.target.value })} placeholder="20-12345678-9" />
+                <Input inputMode="numeric" value={client.cuit} onChange={(e) => changeCuit(e.target.value)} placeholder="20-12345678-9" />
               </Field>
               <Field label="Email">
                 <Input type="email" value={client.email} onChange={(e) => setClient({ ...client, email: e.target.value })} />
@@ -151,16 +187,26 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                 <Input type="tel" value={client.phone} onChange={(e) => setClient({ ...client, phone: e.target.value })} />
               </Field>
             </div>
+            <div aria-live="polite">
+              {person ? (
+                <p className="mt-5 rounded-control bg-ok-soft px-4 py-3 text-[15px] text-ok">Cliente: <strong className="font-medium">{person}</strong></p>
+              ) : (
+                cuitDone && (
+                  <p className={cx("mt-5 text-[15px]", isValidCuit(client.cuit) ? "text-body" : "text-bad")}>
+                    {isValidCuit(client.cuit) ? "No encontramos el nombre de este CUIT. Escribilo vos." : "Este CUIT no es válido. Revisá los números."}
+                  </p>
+                )
+              )}
+            </div>
           </Card>
         </div>
         <Card title="Cómo se paga el auto" className="lg:sticky lg:top-24">
           <div aria-live="polite">
             {ready ? (
               <>
-                <FundingSplit value={current.vehicleValue!} amount={current.amount!} currency={currency} />
-                <p className="mt-5 border-t border-line pt-5 text-body">
-                  Tu cliente paga {current.term} cuotas de <strong className="font-medium text-ink">{exactMoney(result.installment, currency)}</strong>.
-                </p>
+                <p className="text-body">Tu cliente paga {current.term === 1 ? "1 cuota de" : `${current.term} cuotas de`}</p>
+                <p className="tnum mt-1 mb-6 text-5xl font-medium tracking-[-0.04em]">{exactMoney(result.installment, currency)}</p>
+                <FundingSplit large value={current.vehicleValue!} amount={current.amount!} currency={currency} />
                 {result.openingFee + result.installmentFee > 0 && <p className="mt-2 text-sm text-body">La cuota ya incluye los gastos.</p>}
                 {result.status === "evaluacion" && (
                   <p className="mt-4 rounded-control bg-warn-soft px-4 py-3 text-sm text-warn">

@@ -9,12 +9,15 @@ export function FundingSplit({
   currency,
   payer = "Anticipo del cliente",
   dark,
+  large,
 }: {
   value: number;
   amount: number;
   currency: Currency;
   payer?: string;
   dark?: boolean;
+  /** Montos más grandes, con el porcentaje abajo. */
+  large?: boolean;
 }) {
   const share = Math.min(ltvOf(amount, value), 100);
   const muted = dark ? "text-white/70" : "text-body";
@@ -34,8 +37,8 @@ export function FundingSplit({
               <span className={cx("size-2.5 shrink-0 rounded-[3px]", part.dot)} aria-hidden />
               {part.label}
             </dt>
-            <dd className="mt-1 text-lg font-medium sm:text-xl">
-              {money(part.amount, currency)} <span className={cx("text-sm font-normal whitespace-nowrap", muted)}>{percent(part.share)}</span>
+            <dd className={cx("mt-1 font-medium", large ? "tnum text-2xl tracking-tight" : "text-lg sm:text-xl")}>
+              {money(part.amount, currency)} <span className={cx("text-sm font-normal whitespace-nowrap", large && "block tracking-normal", muted)}>{percent(part.share)}</span>
             </dd>
           </div>
         ))}
