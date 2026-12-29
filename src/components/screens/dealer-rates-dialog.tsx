@@ -164,19 +164,19 @@ function RateEditor({ currency, draft, onDraft }: { currency: Currency; draft: D
 function Preview({ currency, table }: { currency: Currency; table: RateTable }) {
   const { settings } = usePlatform().data;
   const [amount, setAmount] = useState<number | null>(SAMPLE[currency]);
-  const charges = chargesOf(table, amount ?? 0);
-  const ready = !!amount && Number.isFinite(charges.monthlyRate);
+  const rate = chargesOf(table, amount ?? 0, settings.terms[0]).monthlyRate;
+  const ready = !!amount && Number.isFinite(rate);
   return (
     <section aria-label="Prueba de cuotas" className="rounded-control bg-page p-5">
       <Field label="Probá con un monto"><MoneyInput prefix={SYMBOL[currency]} value={amount} onValue={setAmount} /></Field>
       {ready && (
         <div aria-live="polite">
-          <p className="mt-4 text-[15px]">Le toca una tasa del <strong className="font-medium">{ratePercent(charges.monthlyRate)}</strong> mensual.</p>
+          <p className="mt-4 text-[15px]">Le toca una tasa del <strong className="font-medium">{ratePercent(rate)}</strong> mensual.</p>
           <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
             {settings.terms.map((term) => (
               <div key={term} className="rounded-control border border-line bg-white px-3.5 py-2.5">
                 <dt className="text-[13px] text-body">{term === 1 ? "1 cuota" : `${term} cuotas`}</dt>
-                <dd className="tnum font-medium">{exactMoney(paymentOf(amount, charges, term), currency)}</dd>
+                <dd className="tnum font-medium">{exactMoney(paymentOf(amount, chargesOf(table, amount, term), term), currency)}</dd>
               </div>
             ))}
           </dl>

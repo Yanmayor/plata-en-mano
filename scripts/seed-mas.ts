@@ -207,7 +207,7 @@ async function add() {
     rows.operations.push({
       id, code: `PM-${firstCode + n}`, type, currency: "USD", vehicleValue: plan.value,
       requestedAmount: plan.requested ?? plan.amount, amount: plan.amount, term: plan.term,
-      ...(table ? chargesOf(table, plan.amount) : { monthlyRate: Number(settings.data![0].rate_usd), openingFee: 0, installmentFee: 0, rounding: 0 }),
+      ...(table ? chargesOf(table, plan.amount, plan.term) : { monthlyRate: Number(settings.data![0].rate_usd), openingFee: 0, installmentFee: 0, rounding: 0, minPayment: 0 }),
       clientType: client.clientType, vehicle: { brand, model, year, plate },
       clientId: client.id, dealerId: dealer, advisorId: plan.advisor ? userId(plan.advisor) : null,
       status: plan.status, rejectionReason: plan.reason ?? null,

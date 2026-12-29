@@ -10,20 +10,30 @@ export function installmentOf(principal: number, monthlyRate: number, term: numb
 }
 
 /** Todo lo que define el precio de un crédito, además del monto y el plazo. */
-export type Charges = Pick<Operation, "monthlyRate" | "openingFee" | "installmentFee" | "rounding">;
+export type Charges = Pick<Operation, "monthlyRate" | "openingFee" | "installmentFee" | "rounding" | "minPayment">;
 
-/** Lo que se paga por mes: la cuota pura más los cargos, redondeada para arriba. */
+/** Lo que se paga por mes: la cuota pura más los cargos, redondeada para arriba y nunca menor al piso. */
 export function paymentOf(principal: number, charges: Charges, term: number): number {
   if (principal <= 0 || term <= 0) return 0;
-  const { monthlyRate, openingFee, installmentFee, rounding } = charges;
+  const { monthlyRate, openingFee, installmentFee, rounding, minPayment } = charges;
   const payment = installmentOf(principal, monthlyRate, term) + openingFee / term + installmentFee;
   // El margen evita que un error de decimales suba un escalón de más.
-  return rounding > 0 ? Math.ceil((payment - 1e-6) / rounding) * rounding : payment;
+  return Math.max(rounding > 0 ? Math.ceil((payment - 1e-6) / rounding) * rounding : payment, minPayment);
 }
 
-export function chargesOf(table: RateTable, amount: number): Charges {
-  const range = table.ranges.find((r) => r.upTo === null || amount <= r.upTo) ?? table.ranges[table.ranges.length - 1];
-  return { monthlyRate: range.rate, openingFee: table.openingFee, installmentFee: table.installmentFee, rounding: table.rounding };
+/**
+ * Los cargos de un monto y un plazo. Si por bajar la tasa saliera más barato que un monto
+ * de un rango anterior, lleva como piso esa cuota: pedir más nunca devuelve menos.
+ */
+export function chargesOf(table: RateTable, amount: number, term: number): Charges {
+  const { ranges, openingFee, installmentFee, rounding } = table;
+  const found = ranges.findIndex((r) => r.upTo === null || amount <= r.upTo);
+  const index = found === -1 ? ranges.length - 1 : found;
+  const at = (i: number): Charges => ({ monthlyRate: ranges[i].rate, openingFee, installmentFee, rounding, minPayment: 0 });
+  // Dentro de un rango la cuota sube con el monto: la más alta es la de su límite.
+  const floor = Math.max(0, ...ranges.slice(0, index).map((r, i) => paymentOf(r.upTo ?? 0, at(i), term)).filter(Number.isFinite));
+  const charges = at(index);
+  return paymentOf(amount, charges, term) < floor ? { ...charges, minPayment: floor } : charges;
 }
 
 /** Las tasas propias valen para las solicitudes que manda la concesionaria. */
@@ -33,10 +43,15 @@ export function tableFor(rates: DealerRates[], op: Pick<Operation, "dealerId" | 
 }
 
 /** Si cambia el monto puede cambiar de rango. Si no, sigue con lo que tenía. */
-export function repriced(op: Operation, amount: number, table: RateTable | undefined): Charges {
-  if (table && amount !== op.amount) return chargesOf(table, amount);
+export function repriced(op: Operation, amount: number, term: number, table: RateTable | undefined): Charges {
+  const current = table && chargesOf(table, amount, term);
+  if (current && amount !== op.amount) return current;
   const { monthlyRate, openingFee, installmentFee, rounding } = op;
-  return { monthlyRate, openingFee, installmentFee, rounding };
+  const kept = { monthlyRate, openingFee, installmentFee, rounding };
+  if (term === op.term) return { ...kept, minPayment: amount === op.amount ? op.minPayment : 0 };
+  // El piso depende del plazo. Con otro cuadro de tasas ya no corresponde: vale lo que tenía.
+  const same = current && (Object.keys(kept) as (keyof typeof kept)[]).every((key) => current[key] === kept[key]);
+  return { ...kept, minPayment: same ? current.minPayment : 0 };
 }
 
 export function ltvOf(amount: number, vehicleValue: number): number {
@@ -65,11 +80,11 @@ export interface Quote extends Charges {
 export function quote(input: QuoteInput, settings: Settings, table?: RateTable): Quote {
   const value = input.vehicleValue ?? 0;
   const amount = input.amount ?? 0;
-  const charges = table
-    ? chargesOf(table, amount)
-    : { monthlyRate: settings.rates[input.currency], openingFee: 0, installmentFee: 0, rounding: 0 };
-  const ltv = ltvOf(amount, value);
   const term = input.term ?? 0;
+  const charges = table
+    ? chargesOf(table, amount, term)
+    : { monthlyRate: settings.rates[input.currency], openingFee: 0, installmentFee: 0, rounding: 0, minPayment: 0 };
+  const ltv = ltvOf(amount, value);
   const installment = paymentOf(amount, charges, term);
 
   let status: QuoteStatus = "incompleta";

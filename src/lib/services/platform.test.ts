@@ -148,15 +148,47 @@ describe("tasas por concesionaria", () => {
   const save = (table: RateTable) => api.updateDealerRates("u-admin", "d-norte", { USD: table });
 
   it("elige la tasa según el monto, con el límite incluido", () => {
-    expect([1, 4_000, 4_001, 6_000, 6_001, 90_000].map((n) => chargesOf(USD, n).monthlyRate)).toEqual([4, 4, 3, 3, 2, 2]);
+    expect([1, 4_000, 4_001, 6_000, 6_001, 90_000].map((n) => chargesOf(USD, n, 9).monthlyRate)).toEqual([4, 4, 3, 3, 2, 2]);
   });
 
   it("suma los gastos y redondea para arriba", () => {
     // 4.000 al 4% en 9: 537,97 + 90/9 + 10 = 557,97
-    expect(paymentOf(4_000, { ...chargesOf(USD, 4_000), rounding: 0 }, 9)).toBeCloseTo(557.97, 2);
-    expect(paymentOf(4_000, chargesOf(USD, 4_000), 9)).toBe(560);
+    expect(paymentOf(4_000, { ...chargesOf(USD, 4_000, 9), rounding: 0 }, 9)).toBeCloseTo(557.97, 2);
+    expect(paymentOf(4_000, chargesOf(USD, 4_000, 9), 9)).toBe(560);
     // Una cuota que ya es múltiplo no sube otro escalón.
-    expect(paymentOf(900, { monthlyRate: 0, openingFee: 0, installmentFee: 0, rounding: 5 }, 9)).toBe(100);
+    expect(paymentOf(900, { monthlyRate: 0, openingFee: 0, installmentFee: 0, rounding: 5, minPayment: 0 }, 9)).toBe(100);
+  });
+
+  it("a igual plazo, pedir más nunca devuelve menos", () => {
+    const pay = (table: RateTable, amount: number, term: number) => paymentOf(amount, chargesOf(table, amount, term), term);
+    const steep = { ...USD, ranges: [{ upTo: 4_000, rate: 6 }, { upTo: 6_000, rate: 3 }, { upTo: 6_500, rate: 2.9 }, { upTo: null, rate: 1 }] };
+    for (const table of [USD, steep, { ...steep, openingFee: 0, installmentFee: 0, rounding: 0 }]) {
+      for (const term of [3, 6, 9, 10, 12, 15, 16, 18, 24]) {
+        let previous = 0;
+        for (let amount = 100; amount <= 12_000; amount++) {
+          const payment = pay(table, amount, term);
+          if (payment < previous) throw new Error(`${amount} en ${term} cuotas devuelve menos que ${amount - 1}`);
+          previous = payment;
+        }
+      }
+    }
+    // Justo después del borde se iguala, el monto chico no baja y lejos del borde no cambia nada.
+    expect(pay(USD, 4_001, 9)).toBe(pay(USD, 4_000, 9));
+    expect(pay(USD, 4_000, 9)).toBe(560);
+    expect(chargesOf(USD, 5_500, 9).minPayment).toBe(0);
+  });
+
+  it("el piso queda guardado y se recalcula al cambiar el plazo", async () => {
+    await save(USD);
+    const op = await api.createOperation("u-norte", await luciaRequest({ amount: 4_001, vehicleValue: 20_000 }));
+    expect(op).toMatchObject({ monthlyRate: 3, minPayment: 560 });
+    expect(loanPosition(op, NOW).schedule[0].payment).toBe(560);
+    await api.takeOperation("u-ana", op.id);
+    await api.adjustTerms("u-ana", op.id, { amount: 4_001, term: 12 });
+    const longer = (await ds.operations.get(op.id))!;
+    expect(longer.minPayment).toBe(paymentOf(4_000, chargesOf(USD, 4_000, 12), 12));
+    await api.adjustTerms("u-ana", op.id, { amount: 3_000, term: 12 });
+    expect((await ds.operations.get(op.id))!.minPayment).toBe(0);
   });
 
   it("vale solo para lo que manda la concesionaria y queda fija", async () => {

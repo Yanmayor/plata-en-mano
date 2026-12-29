@@ -93,7 +93,7 @@ export function AdjustCard({ op }: { op: OperationView }) {
   const [amount, setAmount] = useState<number | null>(op.amount);
   const [term, setTerm] = useState(op.term);
   const result = quote({ ...op, amount, term }, settings);
-  const charges = repriced(op, amount ?? 0, tableFor(data.dealerRates, op));
+  const charges = repriced(op, amount ?? 0, term, tableFor(data.dealerRates, op));
   const installment = paymentOf(amount ?? 0, charges, term);
   const editable = op.status === "en_revision" && op.advisorId === me.id;
   const step = op.currency === "ARS" ? 50_000 : 100;

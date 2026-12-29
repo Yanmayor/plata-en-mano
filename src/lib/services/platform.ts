@@ -227,8 +227,8 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       const rates = isDealer ? (await ds.dealerRates.list()).find((r) => r.dealerId === actor.dealerId) : undefined;
       const table = rates?.pricing[input.currency];
       const charges = table
-        ? chargesOf(table, input.amount!)
-        : { monthlyRate: settings.rates[input.currency], openingFee: 0, installmentFee: 0, rounding: 0 };
+        ? chargesOf(table, input.amount!, input.term!)
+        : { monthlyRate: settings.rates[input.currency], openingFee: 0, installmentFee: 0, rounding: 0, minPayment: 0 };
 
       let clientId = actor.id;
       if (isDealer) {
@@ -364,7 +364,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       ensure(settings.terms.includes(input.term) || input.term === op.term, "Elegí un plazo disponible.");
       if (input.amount === op.amount && input.term === op.term) return;
       checkAmounts({ ...op, ...input }, settings);
-      const charges = repriced(op, input.amount, tableFor(await ds.dealerRates.list(), op));
+      const charges = repriced(op, input.amount, input.term, tableFor(await ds.dealerRates.list(), op));
       await ds.operations.update(op.id, { amount: input.amount, term: input.term, ...charges, updatedAt: iso() });
       await log(op.id, actor.id, charges.monthlyRate === op.monthlyRate ? "Monto y plazo ajustados" : "Monto, plazo y tasa ajustados");
     },

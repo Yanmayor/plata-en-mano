@@ -96,6 +96,8 @@ export interface Operation {
   openingFee: number;
   installmentFee: number;
   rounding: number;
+  /** Piso de la cuota para este monto y plazo. 0: sin piso. */
+  minPayment: number;
   clientType: ClientType;
   vehicle: Vehicle;
   clientId: string;
