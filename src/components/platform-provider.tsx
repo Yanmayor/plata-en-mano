@@ -29,7 +29,7 @@ interface PlatformContext {
 
 const EMPTY_DRAFT: QuoteDraft = {
   type: "compra",
-  currency: "ARS",
+  currency: "USD",
   amount: null,
   vehicleValue: null,
   term: 9,

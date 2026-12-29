@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useState } from "react";
 import { usePlatform } from "@/components/platform-provider";
 import { Card, PageHeader } from "@/components/ui/display";
-import { Chips } from "@/components/ui/form";
 import { STATUS } from "@/lib/domain/pipeline";
 import type { Currency } from "@/lib/domain/types";
 import { compactMoney, cx, money, percent } from "@/lib/format";
@@ -16,7 +15,7 @@ const days = (value: number | null) => (value === null ? "Sin datos" : value < 1
 
 export function DashboardScreen() {
   const { data } = usePlatform();
-  const [currency, setCurrency] = useState<Currency>("ARS");
+  const currency: Currency = "USD";
   const portfolio = portfolioMetrics(data.operations, currency, data.now);
   const process = processMetrics(data.operations);
   const top = Math.max(...process.stages.map((s) => s.count), 1);
@@ -24,10 +23,7 @@ export function DashboardScreen() {
 
   return (
     <>
-      <PageHeader
-        title="Indicadores"
-        action={<Chips<Currency> label="Moneda de los montos" hideLabel value={currency} onValue={setCurrency} options={[{ value: "ARS", label: "Pesos" }, { value: "USD", label: "Dólares" }]} />}
-      />
+      <PageHeader title="Indicadores" />
       <div className="grid gap-6 lg:grid-cols-[1.15fr_1fr]">
         <section className="flex flex-col justify-between gap-10 rounded-[20px] bg-night p-6 text-white sm:p-9">
           <div>
@@ -53,7 +49,7 @@ export function DashboardScreen() {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1.15fr_1fr]">
         <Card title="Operaciones por etapa" action={<Link href="/admin/operaciones" className="text-[15px] font-medium text-brand hover:underline">Ver operaciones</Link>}>
-          <p className="mb-5 text-[15px] text-body">En pesos y en dólares. {process.open} están en curso.</p>
+          <p className="mb-5 text-[15px] text-body">{process.open === 1 ? "1 está" : `${process.open} están`} en curso.</p>
           <dl className="space-y-3.5">
             {process.stages.map((stage) => (
               <div key={stage.status} className="grid grid-cols-[9.5rem_1fr] items-center gap-4 text-[15px]">
@@ -83,7 +79,7 @@ export function DashboardScreen() {
           </Card>
           <Card title="Mora">
             <p className="text-2xl font-medium tracking-tight">{percent(portfolio.lateRate)}</p>
-            <p className="mt-1 text-[15px] text-body">de la cartera en {currency === "ARS" ? "pesos" : "dólares"} tiene alguna cuota vencida.</p>
+            <p className="mt-1 text-[15px] text-body">de la cartera tiene alguna cuota vencida.</p>
             {portfolio.late.length > 0 && (
               <ul className="mt-5 divide-y divide-line border-t border-line">
                 {portfolio.late.map(({ op, position }) => (

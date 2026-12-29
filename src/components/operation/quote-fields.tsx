@@ -23,12 +23,14 @@ export function QuoteFields({ value, onValue }: { value: QuoteDraft; onValue(val
 
   return (
     <div className="space-y-6">
-      <Chips
-        label="Moneda"
-        value={value.currency}
-        options={settings.currencies.map((c) => ({ value: c, label: CURRENCY_LABEL[c] }))}
-        onValue={(currency) => currency !== value.currency && set({ currency, amount: null, vehicleValue: null })}
-      />
+      {settings.currencies.length > 1 && (
+        <Chips
+          label="Moneda"
+          value={value.currency}
+          options={settings.currencies.map((c) => ({ value: c, label: CURRENCY_LABEL[c] }))}
+          onValue={(currency) => currency !== value.currency && set({ currency, amount: null, vehicleValue: null })}
+        />
+      )}
       <Field label={buying ? "¿Cuánto querés financiar?" : "¿Cuánto necesitás?"}>
         <MoneyInput prefix={SYMBOL[value.currency]} placeholder={amountExample} value={value.amount} onValue={(amount) => set({ amount })} />
       </Field>

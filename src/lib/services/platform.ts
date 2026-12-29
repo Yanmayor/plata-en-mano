@@ -607,7 +607,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       await ds.dealers.remove(id);
     },
 
-    async updateSettings(actorId: string, input: Omit<Settings, "id">) {
+    async updateSettings(actorId: string, input: Omit<Settings, "id" | "currencies"> & Partial<Pick<Settings, "currencies">>) {
       await actorOf(actorId, "admin");
       ensure(input.autoLtv > 0 && input.maxLtv <= 100, "Los topes tienen que estar entre 1% y 100%.");
       ensure(input.autoLtv <= input.maxLtv, "El tope automático no puede superar al tope máximo.");
@@ -617,14 +617,15 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       );
       ensure(input.terms.length > 0, "Dejá al menos un plazo disponible.");
       ensure(input.terms.every((t) => Number.isInteger(t) && t >= 1 && t <= 120), "Los plazos van de 1 a 120 meses.");
-      ensure(input.currencies.length > 0, "Dejá al menos una moneda disponible.");
+      ensure(!input.currencies || input.currencies.length > 0, "Dejá al menos una moneda disponible.");
       ensure(isValidPhone(input.companyPhone), "El WhatsApp de la empresa no es válido.");
       ensure(isValidEmail(input.companyEmail), "El email de la empresa no es válido.");
       await ds.settings.update(SETTINGS_ID, {
         autoLtv: input.autoLtv,
         maxLtv: input.maxLtv,
         rates: { ARS: input.rates.ARS, USD: input.rates.USD },
-        currencies: input.currencies,
+        // Sin indicarlas, quedan las que ya había.
+        ...(input.currencies && { currencies: input.currencies }),
         companyPhone: input.companyPhone,
         companyEmail: input.companyEmail,
         terms: [...new Set(input.terms)].sort((a, b) => a - b),

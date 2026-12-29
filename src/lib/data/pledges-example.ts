@@ -29,4 +29,4 @@ export const PLEDGES: Pledge[] = [
 ];
 
 export const OTHER_MOVEMENTS = 12_300;
-export const CLIENT_DEBTS = { USD: 1_380, ARS: 2_185_000 };
+export const CLIENT_DEBTS = 1_380;

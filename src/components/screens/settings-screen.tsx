@@ -24,7 +24,6 @@ export function SettingsScreen() {
     ARS: show(settings.rates.ARS),
     USD: show(settings.rates.USD),
     terms: settings.terms,
-    currencies: settings.currencies,
     companyPhone: settings.companyPhone,
     companyEmail: settings.companyEmail,
   });
@@ -65,7 +64,6 @@ export function SettingsScreen() {
                 maxLtv: parse(form.maxLtv),
                 rates: { ARS: parse(form.ARS), USD: parse(form.USD) },
                 terms: form.terms,
-                currencies: form.currencies,
                 companyPhone: form.companyPhone,
                 companyEmail: form.companyEmail,
               }),
@@ -81,25 +79,9 @@ export function SettingsScreen() {
               {rate("maxLtv", "Tope máximo", "Hasta donde puede llegar un asesor.")}
             </div>
           </Card>
-          <Card title="Monedas y tasa mensual">
+          <Card title="Tasa mensual">
             <div className="grid gap-5 sm:grid-cols-2">
-              {(["ARS", "USD"] as const).map((currency) => {
-                const on = form.currencies.includes(currency);
-                return (
-                  <div key={currency}>
-                    {rate(currency, NAMES[currency])}
-                    <label className="mt-3 flex cursor-pointer items-center gap-2.5 text-[15px]">
-                      <input
-                        type="checkbox"
-                        className="size-4.5 accent-brand"
-                        checked={on}
-                        onChange={() => set({ currencies: (["ARS", "USD"] as const).filter((c) => (c === currency ? !on : form.currencies.includes(c))) })}
-                      />
-                      Disponible para nuevas solicitudes
-                    </label>
-                  </div>
-                );
-              })}
+              {settings.currencies.map((currency) => <div key={currency}>{rate(currency, NAMES[currency])}</div>)}
             </div>
           </Card>
           <Card title="Plazos">
@@ -139,7 +121,7 @@ export function SettingsScreen() {
         </div>
         <Card title="Así queda" className="lg:sticky lg:top-24">
           <div className="space-y-6">
-            {form.currencies.map((currency) => {
+            {settings.currencies.map((currency) => {
               const value = SAMPLE[currency];
               const amount = (value * (parse(form.autoLtv) || 0)) / 100;
               return (

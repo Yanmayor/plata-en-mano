@@ -55,7 +55,6 @@ export function BureauCard({ op }: { op: OperationView }) {
                     <th scope="col">Entidad</th>
                     <th scope="col">Situación</th>
                     <th scope="col" className="hidden sm:table-cell">Atraso</th>
-                    <th scope="col" className="text-right">Deuda</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
@@ -64,7 +63,6 @@ export function BureauCard({ op }: { op: OperationView }) {
                       <td>{debt.entity}</td>
                       <td>{debt.situation}, {SITUATIONS[debt.situation].toLowerCase()}</td>
                       <td className="hidden sm:table-cell">{debt.daysLate ? `${debt.daysLate} días` : "Al día"}</td>
-                      <td className="tnum text-right">{money(debt.amount, "ARS")}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { fromRow } from "./data/rows";
 import { createSupabaseSource } from "./data/supabase-source";
 import { documentKindsFor } from "./domain/pipeline";
-import type { User } from "./domain/types";
+import type { Currency, User } from "./domain/types";
 import type { Snapshot } from "./selectors";
 import { adminClient, sessionClient } from "./supabase/server";
 
@@ -51,10 +51,13 @@ export async function ensureProfile(): Promise<User | null> {
   return currentUser();
 }
 
+/** La plataforma trabaja solo en dólares. Lo que haya en pesos sigue en la base, pero no se muestra. */
+const CURRENCY: Currency = "USD";
+
 /** Todo lo que la persona puede ver. Lo filtra la base con sus permisos. */
 export async function readSnapshot(me: User): Promise<Snapshot> {
   const ds = createSupabaseSource(await sessionClient(), me.id);
-  const [users, dealers, dealerRates, operations, documents, events, settings] = await Promise.all([
+  const [users, dealers, dealerRates, allOperations, documents, events, settings] = await Promise.all([
     ds.users.list(),
     ds.dealers.list(),
     ds.dealerRates.list(),
@@ -63,6 +66,8 @@ export async function readSnapshot(me: User): Promise<Snapshot> {
     ds.events.list(),
     ds.settings.list(),
   ]);
+  const operations = allOperations.filter((op) => op.currency === CURRENCY);
+  const shown = new Set(operations.map((op) => op.id));
   const order = documentKindsFor("compra");
   return {
     users,
@@ -71,10 +76,11 @@ export async function readSnapshot(me: User): Promise<Snapshot> {
     operations,
     // El archivo es privado: el enlace pasa por el servidor, que comprueba el permiso.
     documents: documents
+      .filter((doc) => shown.has(doc.operationId))
       .map((doc) => ({ ...doc, fileUrl: doc.fileUrl && `/archivos/${doc.id}` }))
       .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)),
-    events,
-    settings: settings[0],
+    events: events.filter((event) => shown.has(event.operationId)),
+    settings: { ...settings[0], currencies: [CURRENCY] },
     now: new Date(),
   };
 }

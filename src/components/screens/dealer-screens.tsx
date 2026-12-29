@@ -56,6 +56,7 @@ function PayoutTable({ operations, released }: { operations: OperationView[]; re
 
 export function DealerPayoutsScreen() {
   const { data, me } = usePlatform();
+  const { settings } = data;
   const operations = operationsFor(data, me);
   const upcoming = operations.filter((op) => op.payoutDate && isOpen(op.status)).sort((a, b) => a.payoutDate!.localeCompare(b.payoutDate!));
   const received = operations.filter((op) => op.releasedAt).sort((a, b) => b.releasedAt!.localeCompare(a.releasedAt!));
@@ -71,7 +72,7 @@ export function DealerPayoutsScreen() {
           <section className="rounded-[20px] bg-night p-6 text-white sm:p-8">
             <h2 className="text-white/70">Vas a recibir</h2>
             <p className="mt-2 flex flex-wrap gap-x-12 gap-y-2 text-4xl font-medium tracking-[-0.04em] sm:text-5xl">
-              {(["ARS", "USD"] as const).map((c) => <span key={c}>{money(total(upcoming, c), c)}</span>)}
+              {settings.currencies.map((c) => <span key={c}>{money(total(upcoming, c), c)}</span>)}
             </p>
             {upcoming[0] && (
               <p className="mt-4 text-white/70">
@@ -87,7 +88,7 @@ export function DealerPayoutsScreen() {
   );
 }
 
-const START: QuoteDraft = { type: "compra", currency: "ARS", amount: null, vehicleValue: null, term: 12, clientType: "particular" };
+const START: QuoteDraft = { type: "compra", currency: "USD", amount: null, vehicleValue: null, term: 12, clientType: "particular" };
 
 export function DealerRequestScreen() {
   const { me } = usePlatform();

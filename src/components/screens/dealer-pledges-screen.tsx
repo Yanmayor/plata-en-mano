@@ -144,8 +144,7 @@ export function DealerPledgesScreen() {
           </Card>
           <Card title="Pagos de clientes">
             <dl>
-              <Total label="Nos deben en dólares" className="text-bad">{money(CLIENT_DEBTS.USD, "USD")}</Total>
-              <Total label="Nos deben en pesos" className="text-bad">{money(CLIENT_DEBTS.ARS, "ARS")}</Total>
+              <Total label="Nos deben" className="text-bad">{money(CLIENT_DEBTS, "USD")}</Total>
             </dl>
           </Card>
         </aside>
