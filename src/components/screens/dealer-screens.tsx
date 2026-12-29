@@ -233,7 +233,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
               </Field>
             </div>
             <div aria-live="polite">
-              {person && wrongName && (touched.includes("name") || attempted) ? (
+              {person && wrongName ? (
                 <Mismatch action="Usar este nombre" onUse={() => setClient({ ...client, name: person })}>
                   Ese CUIT figura a nombre de <strong className="font-medium">{person}</strong> y no coincide con el nombre que escribiste.
                 </Mismatch>
