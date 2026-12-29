@@ -17,6 +17,7 @@ export const ROLES: Record<Role, { label: string; home: string; nav: { href: str
       { href: "/concesionaria/cobros", label: "Cobros" },
       { href: "/concesionaria/nueva", label: "Nueva solicitud" },
       { href: "/concesionaria/prendas", label: "Prendas" },
+      { href: "/concesionaria/vista-nueva", label: "Vista nueva" },
     ],
   },
   asesor: {

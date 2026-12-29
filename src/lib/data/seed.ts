@@ -140,7 +140,7 @@ export function createSeed(now: Date) {
     autoLtv: 40,
     maxLtv: 80,
     rates: { ARS: 7.5, USD: 3.5 },
-    terms: [3, 6, 9, 10, 12, 15],
+    terms: [3, 6, 9, 10, 12, 15, 16, 18, 24],
     currencies: ["ARS", "USD"],
     companyPhone: "+54 9 11 2474-7938",
     companyEmail: "contacto@example.com",
