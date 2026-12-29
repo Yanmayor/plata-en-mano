@@ -1,11 +1,12 @@
 "use client";
 
 import { ChevronDown, LogOut } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { signOut } from "@/app/ingresar/actions";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { signInAs, signOut } from "@/app/ingresar/actions";
 import { usePlatform } from "@/components/platform-provider";
 import { cx } from "@/lib/format";
-import { ROLES } from "@/lib/roles";
+import { ROLES, ROLE_LIST } from "@/lib/roles";
+import { TEST_ACCESS } from "@/lib/test-access";
 
 export function UserMenu() {
   const { data, me } = usePlatform();
@@ -54,6 +55,7 @@ export function UserMenu() {
             <p className="truncate text-sm text-body">{me.email}</p>
             {dealer && <p className="truncate text-sm text-body">{dealer.name}</p>}
           </div>
+          {TEST_ACCESS && <SwitchRole />}
           <form action={signOut} className="border-t border-line pt-2">
             <button type="submit" className="flex w-full items-center gap-2.5 rounded-control px-3 py-2.5 text-left text-[15px] font-medium transition-colors hover:bg-field">
               <LogOut className="size-4.5" aria-hidden /> Cerrar sesión
@@ -62,5 +64,22 @@ export function UserMenu() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Cambia de usuario de ejemplo sin pasar por el ingreso, solo mientras se desarrolla. */
+function SwitchRole() {
+  const { me } = usePlatform();
+  const [state, action, pending] = useActionState(signInAs, {});
+  return (
+    <form action={action} className="border-t border-line py-2">
+      <p className="px-3 pt-1 pb-1.5 text-sm text-body">{pending ? "Cambiando…" : "Ver como"}</p>
+      {ROLE_LIST.filter((role) => role !== me.role).map((role) => (
+        <button key={role} type="submit" name="role" value={role} disabled={pending} className="block w-full rounded-control px-3 py-2 text-left text-[15px] font-medium transition-colors hover:bg-field disabled:opacity-50">
+          {ROLES[role].label}
+        </button>
+      ))}
+      {state.error && <p role="alert" className="px-3 pt-1 text-sm text-bad">{state.error}</p>}
+    </form>
   );
 }

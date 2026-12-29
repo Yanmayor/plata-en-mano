@@ -5,7 +5,9 @@ import { useActionState, type ReactNode } from "react";
 import { Logo } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
-import { signIn, signUp } from "./actions";
+import { ROLES, ROLE_LIST } from "@/lib/roles";
+import { TEST_ACCESS } from "@/lib/test-access";
+import { signIn, signInAs, signUp } from "./actions";
 
 export function AccessCard({ mode, notice }: { mode: "ingresar" | "registro"; notice?: ReactNode }) {
   const signingUp = mode === "registro";
@@ -15,6 +17,7 @@ export function AccessCard({ mode, notice }: { mode: "ingresar" | "registro"; no
   return (
     <main className="mx-auto flex min-h-[85vh] max-w-[440px] flex-col justify-center px-4 py-10">
       <Logo className="mb-8 h-11 w-auto self-center" />
+      {TEST_ACCESS && <TestAccess />}
       <section className="rounded-card border border-line bg-white p-6 shadow-card sm:p-8">
         {state.sent ? (
           <div role="status">
@@ -50,5 +53,24 @@ export function AccessCard({ mode, notice }: { mode: "ingresar" | "registro"; no
         </Link>
       </p>
     </main>
+  );
+}
+
+/** Un botón por rol, solo mientras se desarrolla. */
+function TestAccess() {
+  const [state, action, pending] = useActionState(signInAs, {});
+  return (
+    <section className="mb-4 rounded-card border border-line bg-white p-6 shadow-card sm:p-8">
+      <h2 className="text-lg">Entrar sin contraseña</h2>
+      <p className="mt-1 text-[15px] text-body">Solo en esta computadora, con los usuarios de ejemplo.</p>
+      <form action={action} className="mt-4 grid gap-2 min-[400px]:grid-cols-2">
+        {ROLE_LIST.map((role) => (
+          <Button key={role} type="submit" name="role" value={role} variant="outline" disabled={pending} className="px-3">
+            {ROLES[role].label}
+          </Button>
+        ))}
+      </form>
+      {state.error && <p role="alert" className="mt-3 text-sm text-bad">{state.error}</p>}
+    </section>
   );
 }

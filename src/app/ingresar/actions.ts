@@ -3,10 +3,11 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { isValidEmail } from "@/lib/domain/validation";
-import { ROLES } from "@/lib/roles";
+import { ROLES, ROLE_LIST } from "@/lib/roles";
 import { MIN_PASSWORD } from "@/lib/services/platform";
 import { ensureProfile } from "@/lib/session";
-import { sessionClient } from "@/lib/supabase/server";
+import { adminClient, sessionClient } from "@/lib/supabase/server";
+import { TEST_ACCESS } from "@/lib/test-access";
 
 export interface AccessState {
   error?: string;
@@ -42,6 +43,20 @@ export async function signIn(_previous: AccessState, form: FormData): Promise<Ac
     return { error: "Tu usuario no está activo. Escribinos para volver a habilitarlo.", email };
   }
   redirect(ROLES[me.role].home);
+}
+
+/** Abre la sesión del usuario de ejemplo de un rol. Publicada, no hace nada. */
+export async function signInAs(_previous: AccessState, form: FormData): Promise<AccessState> {
+  if (!TEST_ACCESS) return { error: "Ingresá con tu contraseña." };
+  const role = ROLE_LIST.find((r) => r === read(form, "role"));
+  if (!role) return { error: explain(undefined) };
+
+  const link = await adminClient().auth.admin.generateLink({ type: "magiclink", email: `${role}@example.com` });
+  if (link.error) return { error: "No encontramos ese usuario de ejemplo. Cargalos con npm run db:seed." };
+  const supabase = await sessionClient();
+  const { error } = await supabase.auth.verifyOtp({ type: "magiclink", token_hash: link.data.properties.hashed_token });
+  if (error) return { error: explain(error.code) };
+  redirect(ROLES[role].home);
 }
 
 export async function signUp(_previous: AccessState, form: FormData): Promise<AccessState> {
