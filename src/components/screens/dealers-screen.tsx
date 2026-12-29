@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { usePlatform } from "@/components/platform-provider";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Badge, Empty, PageHeader } from "@/components/ui/display";
 import { Dialog, DialogForm } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/form";
@@ -42,6 +42,7 @@ export function DealersScreen() {
               <p className="text-[15px]">{count(dealer.id) === 1 ? "1 operación" : `${count(dealer.id)} operaciones`}</p>
               <div><Badge tone={dealer.active ? "ok" : "idle"}>{dealer.active ? "Activa" : "Suspendida"}</Badge></div>
               <div className="-ml-4 flex flex-wrap md:ml-0 md:justify-end">
+                <ButtonLink size="sm" variant="ghost" href={`/admin/concesionarias/${dealer.id}`} aria-label={`Cuenta de ${dealer.name}`}>Cuenta</ButtonLink>
                 <Button size="sm" variant="ghost" aria-label={`Editar ${dealer.name}`} onClick={() => setModal({ kind: "form", dealer })}>Editar</Button>
                 <Button size="sm" variant="ghost" aria-label={`Tasas de ${dealer.name}`} onClick={() => setModal({ kind: "tasas", dealer })}>Tasas</Button>
                 <Button size="sm" variant="ghost" aria-label={`${dealer.active ? "Suspender" : "Activar"} ${dealer.name}`} onClick={() => (dealer.active ? setModal({ kind: "suspender", dealer }) : run(() => api.setDealerActive(me.id, dealer.id, true), "Concesionaria activada."))}>

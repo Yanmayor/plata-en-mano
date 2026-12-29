@@ -1,20 +1,20 @@
 "use client";
 
-import { Check, ChevronDown, Eye, Search, X } from "lucide-react";
-import Link from "next/link";
+import { Eye, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Logo } from "@/components/brand/logo";
 import { EMPTY_VEHICLE, toVehicle } from "@/components/operation/vehicle-fields";
 import { usePlatform } from "@/components/platform-provider";
 import { Button } from "@/components/ui/button";
-import { Badge, Card, Empty } from "@/components/ui/display";
+import { Card, Empty } from "@/components/ui/display";
 import { Chips, Field, Input, MoneyInput } from "@/components/ui/form";
 import { quote } from "@/lib/domain/credit";
-import { isOpen, STAGES, STATUS, type Tone } from "@/lib/domain/pipeline";
-import type { ClientType, OperationStatus } from "@/lib/domain/types";
-import { cx, exactMoney, longDate, money, percent, plate, SYMBOL } from "@/lib/format";
+import { isOpen } from "@/lib/domain/pipeline";
+import type { ClientType } from "@/lib/domain/types";
+import { cx, exactMoney, money, percent, SYMBOL } from "@/lib/format";
 import { CLIENT_TYPES } from "@/lib/roles";
-import { matches, operationsFor, vehicleName, type OperationView } from "@/lib/selectors";
+import { operationsFor } from "@/lib/selectors";
+import { PledgesPanel } from "./pledges-panel";
 
 /*
  * Propuesta para la concesionaria: todo en dos pestañas. Convive con las pantallas
@@ -60,7 +60,13 @@ export function DealerPortalScreen() {
           }}
         />
       </div>
-      {tab === "prendas" && <PledgesPanel operations={operations} onQuote={() => setTab("cotizar")} />}
+      {tab === "prendas" && (
+        <PledgesPanel
+          own
+          operations={operations}
+          empty={<Empty title="Todavía no hay prendas" action={<Button onClick={() => setTab("cotizar")}>Cotizar un auto</Button>}>Cuando pidas un crédito, vas a seguirlo desde acá.</Empty>}
+        />
+      )}
     </>
   );
 }
@@ -246,136 +252,5 @@ function ClientMode({ car, amount, term, options, onTerm, onClose }: {
         <p className="mt-8 text-sm text-body">{DISCLAIMER}</p>
       </div>
     </dialog>
-  );
-}
-
-/* ---------- Prendas ---------- */
-
-type Filter = "curso" | "cobradas" | "rechazadas";
-const FILTERS: { value: Filter; label: string; test(op: OperationView): boolean }[] = [
-  { value: "curso", label: "En curso", test: (op) => isOpen(op.status) },
-  { value: "cobradas", label: "Cobradas", test: (op) => op.status === "liberada" },
-  { value: "rechazadas", label: "No avanzaron", test: (op) => op.status === "rechazada" },
-];
-
-/** La respuesta corta para el vendedor. Los motivos quedan del lado de Plata en Mano. */
-function answerOf(status: OperationStatus): [string, Tone] {
-  if (status === "en_revision") return ["Lo estamos mirando", "warn"];
-  return status === "rechazada" ? ["No avanza", "bad"] : ["Apto", "ok"];
-}
-
-const sum = (list: OperationView[]) => list.reduce((total, op) => total + op.amount, 0);
-
-function PledgesPanel({ operations, onQuote }: { operations: OperationView[]; onQuote(): void }) {
-  const { settings } = usePlatform().data;
-  const [filter, setFilter] = useState<Filter>("curso");
-  const [query, setQuery] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
-  const currency = settings.currencies[0];
-  const upcoming = operations.filter((op) => op.payoutDate && isOpen(op.status)).sort((a, b) => a.payoutDate!.localeCompare(b.payoutDate!));
-  const received = operations.filter((op) => op.status === "liberada");
-  const reviewing = operations.filter((op) => op.status === "en_revision");
-  const test = FILTERS.find((f) => f.value === filter)!.test;
-  const rows = operations.filter((op) => test(op) && matches(op, query));
-  // En curso, primero lo que se cobra antes.
-  if (filter === "curso") rows.sort((a, b) => (a.payoutDate ?? "9999").localeCompare(b.payoutDate ?? "9999"));
-
-  if (operations.length === 0) {
-    return <Empty title="Todavía no hay prendas" action={<Button onClick={onQuote}>Cotizar un auto</Button>}>Cuando pidas un crédito, vas a seguirlo desde acá.</Empty>;
-  }
-  return (
-    <div className="space-y-6">
-      <section aria-label="Cuenta corriente" className="rounded-[20px] bg-night p-6 text-white sm:p-8">
-        <dl className="grid gap-6 sm:grid-cols-3">
-          <div>
-            <dt className="text-white/70">Vas a cobrar</dt>
-            <dd className="tnum mt-1 text-4xl font-medium tracking-[-0.04em]">{money(sum(upcoming), currency)}</dd>
-          </div>
-          <div>
-            <dt className="text-white/70">Ya cobraste</dt>
-            <dd className="tnum mt-1 text-4xl font-medium tracking-[-0.04em]">{money(sum(received), currency)}</dd>
-          </div>
-          <div>
-            <dt className="text-white/70">Esperando respuesta</dt>
-            <dd className="tnum mt-1 text-4xl font-medium tracking-[-0.04em]">{money(sum(reviewing), currency)}</dd>
-          </div>
-        </dl>
-        {upcoming[0] && (
-          <p className="mt-6 border-t border-white/15 pt-5 text-white/80">
-            Próximo cobro estimado: {longDate(upcoming[0].payoutDate!)}, {money(upcoming[0].amount, upcoming[0].currency)} por el {vehicleName(upcoming[0])}.
-          </p>
-        )}
-      </section>
-
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <Chips<Filter> label="Filtrar" hideLabel size="sm" value={filter} onValue={setFilter} options={FILTERS.map((f) => ({ value: f.value, label: `${f.label} ${operations.filter(f.test).length}` }))} />
-        <label className="relative w-full sm:w-72">
-          <span className="sr-only">Buscar</span>
-          <Search className="absolute top-1/2 left-4 size-4 -translate-y-1/2 text-body" aria-hidden />
-          <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cliente, auto o patente" className="rounded-full pl-10" />
-        </label>
-      </div>
-
-      {rows.length === 0 ? (
-        <Empty title="No hay nada para mostrar">{query ? "Ninguna coincide con la búsqueda." : "Cuando haya autos en este estado, van a aparecer acá."}</Empty>
-      ) : (
-        <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-white shadow-card">
-          {rows.map((op) => <PledgeRow key={op.id} op={op} open={open === op.id} onToggle={() => setOpen(open === op.id ? null : op.id)} />)}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function PledgeRow({ op, open, onToggle }: { op: OperationView; open: boolean; onToggle(): void }) {
-  const [answer, tone] = answerOf(op.status);
-  const released = op.status === "liberada";
-  const rejected = op.status === "rechazada";
-  const stage = STAGES.findIndex((s) => s === op.status);
-  const when = rejected ? "" : released ? `Cobrado el ${longDate(op.releasedAt!)}` : op.payoutDate ? `Cobrás el ${longDate(op.payoutDate)}, estimado` : "Sin fecha de cobro todavía";
-  return (
-    <li>
-      <button type="button" aria-expanded={open} aria-controls={`detalle-${op.id}`} onClick={onToggle} className="grid w-full grid-cols-[1fr_auto] items-center gap-x-5 gap-y-2.5 px-5 py-4 text-left transition-colors hover:bg-page md:grid-cols-[1.3fr_1fr_7rem_1.25rem] md:px-7">
-        <span>
-          <span className="block font-medium">{vehicleName(op)} {op.vehicle.year}</span>
-          <span className="block text-sm text-body">{op.client.name} · {plate(op.vehicle.plate)}</span>
-        </span>
-        <span className="tnum text-right text-lg font-medium md:order-3">{money(op.amount, op.currency)}</span>
-        <span className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 md:order-2 md:col-span-1">
-          <Badge tone={tone}>{answer}</Badge>
-          {when && <span className="text-sm text-body">{when}</span>}
-        </span>
-        <ChevronDown className={cx("hidden size-5 text-body transition-transform md:order-4 md:block", open && "rotate-180")} aria-hidden />
-      </button>
-      {open && (
-        <div id={`detalle-${op.id}`} className="border-t border-line bg-page px-5 py-6 md:px-7">
-          <p className={cx("text-xl font-medium tracking-tight", released ? "text-ok" : rejected ? "text-bad" : "text-warn")}>
-            {released ? "Podés entregar el auto" : rejected ? "Este crédito no avanza" : "Todavía no entregues el auto"}
-          </p>
-          {!released && !rejected && op.status !== "en_revision" && <p className="mt-1 text-body">{STATUS[op.status].dealer}</p>}
-          {!rejected && (
-            <ol className="mt-6 grid gap-3 md:grid-cols-6 md:gap-2">
-              {STAGES.map((s, i) => {
-                const done = i < stage || released;
-                const current = i === stage && !released;
-                return (
-                  <li key={s} aria-current={current ? "step" : undefined} className={cx("flex items-center gap-3 text-sm md:block md:border-t-3 md:pt-3", done ? "md:border-ok-mark" : current ? "font-medium md:border-brand" : "text-body md:border-line")}>
-                    <span className={cx("flex size-6 shrink-0 items-center justify-center rounded-full md:mb-2", done ? "bg-ok-mark text-white" : current ? "bg-brand text-white" : "border border-ink/20 bg-white")}>
-                      {done ? <Check className="size-4" aria-hidden /> : <span className="text-xs">{i + 1}</span>}
-                    </span>
-                    {STATUS[s].label}
-                    <span className="sr-only">{done ? ", hecho" : current ? ", ahora" : ", falta"}</span>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 text-[15px]">
-            <p className="text-body">{op.code} · {op.advisor ? `Asesor: ${op.advisor.name}` : "Todavía sin asesor"}</p>
-            <Link href={`/operaciones/${op.id}`} className="font-medium text-brand hover:underline">Ver todo el detalle</Link>
-          </div>
-        </div>
-      )}
-    </li>
   );
 }
