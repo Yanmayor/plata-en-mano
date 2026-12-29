@@ -1,9 +1,10 @@
-import { normalizeCuit } from "../domain/validation";
+import type { Vehicle } from "../domain/types";
+import { normalizeCuit, normalizePlate } from "../domain/validation";
 
 /**
  * Datos inventados para probar el autocompletado. No son precios de mercado ni personas reales.
- * Al conectar la base de precios y la consulta por CUIT, solo cambia lo que hay adentro
- * de estas dos funciones.
+ * Al conectar la base de precios y las consultas por CUIT y patente, solo cambia lo que
+ * hay adentro de estas funciones.
  */
 
 /** Marca, modelo y valor en dólares de uno de 2026. */
@@ -59,6 +60,14 @@ const PEOPLE: Record<string, string> = {
   "30993005696": "Transportes del Litoral SRL",
 };
 
+const PLATES: Record<string, Pick<Vehicle, "brand" | "model" | "year">> = {
+  AE123BC: { brand: "Toyota", model: "Hilux", year: 2019 },
+  AF456DE: { brand: "Volkswagen", model: "Amarok", year: 2022 },
+  AD789FG: { brand: "Ford", model: "EcoSport", year: 2018 },
+  AG234HJ: { brand: "Fiat", model: "Cronos", year: 2023 },
+  PLM567: { brand: "Peugeot", model: "208", year: 2015 },
+};
+
 /** Sin mayúsculas, acentos ni signos: "Citroën C-4" y "citroen c4" son lo mismo. */
 const words = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f-]/g, "").toLowerCase().trim().split(/\s+/).join(" ");
 
@@ -70,5 +79,7 @@ export function vehiclePrice({ brand, model, year }: { brand: string; model: str
   const found = PRICES.filter(([b, m]) => words(b) === words(brand) && `${words(model)} `.startsWith(`${words(m)} `)).sort((a, b) => b[1].length - a[1].length)[0];
   return found ? Math.round((found[2] * 0.93 ** Math.max(age, 0)) / 100) * 100 : null;
 }
+
+export const vehicleByPlate = (plate: string) => PLATES[normalizePlate(plate)] ?? null;
 
 export const nameByCuit = (cuit: string): string | null => PEOPLE[normalizeCuit(cuit)] ?? null;

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { FundingSplit } from "@/components/operation/funding";
 import { OperationsList } from "@/components/operation/operations-list";
 import { QuoteFields } from "@/components/operation/quote-fields";
@@ -10,14 +10,17 @@ import { EMPTY_VEHICLE, toVehicle, VehicleFields, type VehicleDraft } from "@/co
 import { usePlatform, type QuoteDraft } from "@/components/platform-provider";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card, Empty, PageHeader, StatusBadge } from "@/components/ui/display";
+import { Dialog, DialogForm } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/form";
 import { useFreshForm } from "@/components/use-fresh-form";
-import { nameByCuit, vehiclePrice } from "@/lib/data/autofill-example";
+import { nameByCuit, vehicleByPlate, vehiclePrice } from "@/lib/data/autofill-example";
 import { quote } from "@/lib/domain/credit";
 import { isOpen } from "@/lib/domain/pipeline";
 import type { Currency } from "@/lib/domain/types";
-import { isValidCuit, normalizeCuit } from "@/lib/domain/validation";
-import { cx, exactMoney, longDate, money, percent } from "@/lib/format";
+import { requestErrors, sameName, sameVehicle, type RequestDraft, type RequestErrors } from "@/lib/domain/request-check";
+import { isValidCuit, normalizeCuit, normalizePlate } from "@/lib/domain/validation";
+import { cuit as showCuit, exactMoney, longDate, money, percent, plate as showPlate } from "@/lib/format";
+import { CLIENT_TYPES } from "@/lib/roles";
 import { operationsFor, vehicleName, type OperationView } from "@/lib/selectors";
 
 export function DealerOperationsScreen() {
@@ -90,6 +93,16 @@ export function DealerPayoutsScreen() {
   );
 }
 
+/** Lo cargado no coincide con lo que figura. Avisa, pero no lo cambia solo. */
+function Mismatch({ children, action, onUse }: { children: ReactNode; action: string; onUse(): void }) {
+  return (
+    <div className="mt-5 rounded-control bg-warn-soft px-4 py-3 text-[15px] text-warn">
+      <p>{children}</p>
+      <button type="button" className="mt-1.5 font-medium underline" onClick={onUse}>{action}</button>
+    </div>
+  );
+}
+
 const START: QuoteDraft = { type: "compra", currency: "USD", amount: null, vehicleValue: null, term: 12, clientType: "particular" };
 
 export function DealerRequestScreen() {
@@ -104,7 +117,10 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
   const [draft, setDraft] = useState(START);
   const [vehicle, setVehicle] = useState(EMPTY_VEHICLE);
   const [client, setClient] = useState({ name: "", cuit: "", email: "", phone: "" });
-  const [busy, setBusy] = useState(false);
+  // Un error se muestra al salir del campo. Los vacíos, recién al querer enviar.
+  const [touched, setTouched] = useState<string[]>([]);
+  const [attempted, setAttempted] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const { settings } = data;
   const currency = settings.currencies.includes(draft.currency) ? draft.currency : settings.currencies[0];
   const term = draft.term !== null && settings.terms.includes(draft.term) ? draft.term : null;
@@ -117,10 +133,22 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
   const vehicleDone = !!vehicle.brand.trim() && !!vehicle.model.trim() && vehicle.year.length === 4;
   const personOf = (cuit: string) => nameByCuit(cuit) ?? (isValidCuit(cuit) ? (data.users.find((u) => u.cuit === normalizeCuit(cuit))?.name ?? null) : null);
   const person = personOf(client.cuit);
-  const cuitDone = normalizeCuit(client.cuit).length >= 11;
+  const plated = vehicleByPlate(vehicle.plate);
+
+  const request: RequestDraft = { ...vehicle, ...client, amount: draft.amount, vehicleValue: draft.vehicleValue, term };
+  const errors = requestErrors(request, data.now);
+  if (result.status === "excede") errors.amount = `Para este auto financiamos hasta ${money(result.maxAmount, currency)}.`;
+  const shown = Object.fromEntries(
+    Object.entries(errors).filter(([key]) => attempted || (touched.includes(key) && !!request[key as keyof RequestDraft]) || (key === "cuit" && normalizeCuit(client.cuit).length >= 11)),
+  ) as RequestErrors;
+  const pending = Object.keys(errors).length;
+  const wrongName = !!person && client.name.trim().length >= 3 && !sameName(client.name, person);
+  const wrongVehicle = !!plated && !sameVehicle(vehicle, plated);
 
   // Lo que ya escribieron a mano no se pisa: solo se completa lo vacío o lo que se había completado solo.
-  function changeVehicle(next: VehicleDraft) {
+  function changeVehicle(typed: VehicleDraft) {
+    const found = normalizePlate(typed.plate) !== normalizePlate(vehicle.plate) ? vehicleByPlate(typed.plate) : null;
+    const next = found && !typed.brand.trim() && !typed.model.trim() && !typed.year ? { ...typed, ...found, year: String(found.year) } : typed;
     setVehicle(next);
     const nextPrice = vehiclePrice(next);
     if (nextPrice !== price && (draft.vehicleValue === null || draft.vehicleValue === price)) setDraft({ ...draft, vehicleValue: nextPrice });
@@ -131,13 +159,19 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
     setClient({ ...client, cuit, name });
   }
 
+  function review(form: HTMLFormElement) {
+    setAttempted(true);
+    if (!pending) return setReviewing(true);
+    // Lleva al primero que haya que corregir, en el orden de la pantalla.
+    [...form.querySelectorAll<HTMLInputElement>("input[name]")].find((input) => input.name in errors)?.focus();
+  }
+
   async function submit() {
-    setBusy(true);
     const created = await run(
       () => api.createOperation(me.id, { ...current, vehicle: toVehicle(vehicle), dealerId: me.dealerId, client }),
       "Solicitud enviada. Un asesor la va a revisar.",
     );
-    if (!created.ok) return setBusy(false);
+    if (!created.ok) return;
     onSent();
     router.push(`/operaciones/${created.value.id}`);
   }
@@ -149,14 +183,25 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          void submit();
+          review(event.currentTarget);
+        }}
+        onBlur={(event) => {
+          const name = event.target instanceof HTMLInputElement ? event.target.name : "";
+          if (name in request && !touched.includes(name)) setTouched([...touched, name]);
         }}
         className="grid items-start gap-6 lg:grid-cols-[1fr_400px]"
       >
         <div className="space-y-6">
           <Card title="El auto">
-            <VehicleFields value={vehicle} onValue={changeVehicle} plateRequired={false} />
+            <VehicleFields value={vehicle} onValue={changeVehicle} plateRequired={false} errors={shown} />
             <div aria-live="polite">
+              {plated && (wrongVehicle ? (
+                <Mismatch action="Usar estos datos" onUse={() => changeVehicle({ ...vehicle, ...plated, year: String(plated.year) })}>
+                  Esa patente figura como <strong className="font-medium">{plated.brand} {plated.model} {plated.year}</strong> y no coincide con lo que cargaste.
+                </Mismatch>
+              ) : (
+                <p className="mt-5 rounded-control bg-ok-soft px-4 py-3 text-[15px] text-ok">La patente coincide: <strong className="font-medium">{plated.brand} {plated.model} {plated.year}</strong></p>
+              ))}
               {price !== null ? (
                 <p className="mt-5 rounded-control bg-brand-soft px-4 py-3 text-[15px]">
                   Valor de referencia: <strong className="font-medium">{money(price, currency)}</strong>.{" "}
@@ -171,31 +216,31 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
               )}
             </div>
           </Card>
-          <Card title="La financiación"><QuoteFields value={current} onValue={setDraft} /></Card>
+          <Card title="La financiación"><QuoteFields value={current} onValue={setDraft} errors={shown} /></Card>
           <Card title="Tu cliente">
             <div className="grid gap-5 sm:grid-cols-2">
-              <Field label="Nombre completo o razón social">
-                <Input value={client.name} onChange={(e) => setClient({ ...client, name: e.target.value })} />
+              <Field label="Nombre completo o razón social" error={shown.name}>
+                <Input name="name" aria-invalid={!!shown.name} value={client.name} onChange={(e) => setClient({ ...client, name: e.target.value })} />
               </Field>
-              <Field label="CUIT o CUIL">
-                <Input inputMode="numeric" value={client.cuit} onChange={(e) => changeCuit(e.target.value)} placeholder="20-12345678-9" />
+              <Field label="CUIT o CUIL" error={shown.cuit}>
+                <Input name="cuit" aria-invalid={!!shown.cuit} inputMode="numeric" value={client.cuit} onChange={(e) => changeCuit(e.target.value)} placeholder="20-12345678-9" />
               </Field>
-              <Field label="Email">
-                <Input type="email" value={client.email} onChange={(e) => setClient({ ...client, email: e.target.value })} />
+              <Field label="Email" error={shown.email}>
+                <Input name="email" aria-invalid={!!shown.email} type="email" value={client.email} onChange={(e) => setClient({ ...client, email: e.target.value })} />
               </Field>
-              <Field label="Celular">
-                <Input type="tel" value={client.phone} onChange={(e) => setClient({ ...client, phone: e.target.value })} />
+              <Field label="Celular" error={shown.phone}>
+                <Input name="phone" aria-invalid={!!shown.phone} type="tel" value={client.phone} onChange={(e) => setClient({ ...client, phone: e.target.value })} />
               </Field>
             </div>
             <div aria-live="polite">
-              {person ? (
+              {person && wrongName && (touched.includes("name") || attempted) ? (
+                <Mismatch action="Usar este nombre" onUse={() => setClient({ ...client, name: person })}>
+                  Ese CUIT figura a nombre de <strong className="font-medium">{person}</strong> y no coincide con el nombre que escribiste.
+                </Mismatch>
+              ) : person ? (
                 <p className="mt-5 rounded-control bg-ok-soft px-4 py-3 text-[15px] text-ok">Cliente: <strong className="font-medium">{person}</strong></p>
               ) : (
-                cuitDone && (
-                  <p className={cx("mt-5 text-[15px]", isValidCuit(client.cuit) ? "text-body" : "text-bad")}>
-                    {isValidCuit(client.cuit) ? "No encontramos el nombre de este CUIT. Escribilo vos." : "Este CUIT no es válido. Revisá los números."}
-                  </p>
-                )
+                isValidCuit(client.cuit) && <p className="mt-5 text-[15px] text-body">El CUIT es válido, pero no encontramos el nombre. Escribilo vos.</p>
               )}
             </div>
           </Card>
@@ -220,9 +265,45 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
               <p className="text-body">Completá el valor del auto y el monto a financiar para ver el anticipo y la cuota.</p>
             )}
           </div>
-          <Button type="submit" size="lg" className="mt-7 w-full" disabled={busy}>{busy ? "Enviando…" : "Enviar solicitud"}</Button>
+          <Button type="submit" size="lg" className="mt-7 w-full">Revisar y enviar</Button>
+          {attempted && pending > 0 && (
+            <p role="alert" className="mt-3 text-[15px] text-bad">{pending === 1 ? "Falta corregir 1 dato." : `Faltan corregir ${pending} datos.`} Están marcados en rojo.</p>
+          )}
         </Card>
       </form>
+      {reviewing && (
+        <Dialog wide title="¿Está todo bien?" onClose={() => setReviewing(false)}>
+          <DialogForm submit="Enviar solicitud" onClose={() => setReviewing(false)} onSubmit={submit}>
+            {(wrongName || wrongVehicle || !vehicle.plate.trim()) && (
+              <ul className="mb-6 space-y-1.5 rounded-control bg-warn-soft px-4 py-3 text-[15px] text-warn">
+                {wrongName && <li>El CUIT figura a nombre de {person}, no de {client.name.trim()}.</li>}
+                {wrongVehicle && <li>La patente figura como {plated.brand} {plated.model} {plated.year}.</li>}
+                {!vehicle.plate.trim() && <li>No cargaste la patente. Dejala vacía solo si es un 0 km.</li>}
+              </ul>
+            )}
+            <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+              {[
+                ["Auto", `${vehicle.brand.trim()} ${vehicle.model.trim()} ${vehicle.year}`],
+                ["Patente", vehicle.plate.trim() ? showPlate(normalizePlate(vehicle.plate)) : "Sin patente"],
+                ["Valor del auto", money(draft.vehicleValue ?? 0, currency)],
+                ["Pone Plata en Mano", money(draft.amount ?? 0, currency)],
+                ["Anticipo del cliente", money(result.downPayment, currency)],
+                ["Cuotas", `${term} de ${exactMoney(result.installment, currency)}`],
+                ["Cliente", client.name.trim()],
+                ["CUIT o CUIL", showCuit(normalizeCuit(client.cuit))],
+                ["Email", client.email.trim()],
+                ["Celular", client.phone.trim()],
+                ["Tipo de cliente", CLIENT_TYPES[draft.clientType]],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <dt className="text-sm text-body">{label}</dt>
+                  <dd className="tnum mt-0.5 font-medium break-words">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </DialogForm>
+        </Dialog>
+      )}
     </>
   );
 }

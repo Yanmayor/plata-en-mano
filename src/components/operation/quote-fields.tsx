@@ -14,7 +14,7 @@ const EXAMPLES: Record<Currency, [string, string]> = {
 const CURRENCY_LABEL: Record<Currency, string> = { ARS: "Pesos (ARS)", USD: "Dólares (USD)" };
 
 /** Los campos del cotizador de la web: moneda, monto, valor, plazo y tipo de cliente. */
-export function QuoteFields({ value, onValue }: { value: QuoteDraft; onValue(value: QuoteDraft): void }) {
+export function QuoteFields({ value, onValue, errors = {} }: { value: QuoteDraft; onValue(value: QuoteDraft): void; errors?: { amount?: string; vehicleValue?: string; term?: string } }) {
   const { settings } = usePlatform().data;
   const set = (patch: Partial<QuoteDraft>) => onValue({ ...value, ...patch });
   const buying = value.type === "compra";
@@ -31,12 +31,12 @@ export function QuoteFields({ value, onValue }: { value: QuoteDraft; onValue(val
           onValue={(currency) => currency !== value.currency && set({ currency, amount: null, vehicleValue: null })}
         />
       )}
-      <Field label={buying ? "¿Cuánto querés financiar?" : "¿Cuánto necesitás?"}>
-        <MoneyInput prefix={SYMBOL[value.currency]} placeholder={amountExample} value={value.amount} onValue={(amount) => set({ amount })} />
+      <Field label={buying ? "¿Cuánto querés financiar?" : "¿Cuánto necesitás?"} error={errors.amount}>
+        <MoneyInput name="amount" aria-invalid={!!errors.amount} prefix={SYMBOL[value.currency]} placeholder={amountExample} value={value.amount} onValue={(amount) => set({ amount })} />
       </Field>
       <div>
-        <Field label={buying ? "Valor del vehículo a comprar" : "Valor de tu vehículo (garantía)"}>
-          <MoneyInput prefix={SYMBOL[value.currency]} placeholder={valueExample} value={value.vehicleValue} onValue={(vehicleValue) => set({ vehicleValue })} />
+        <Field label={buying ? "Valor del vehículo a comprar" : "Valor de tu vehículo (garantía)"} error={errors.vehicleValue}>
+          <MoneyInput name="vehicleValue" aria-invalid={!!errors.vehicleValue} prefix={SYMBOL[value.currency]} placeholder={valueExample} value={value.vehicleValue} onValue={(vehicleValue) => set({ vehicleValue })} />
         </Field>
         {limits.autoAmount > 0 && (
           <p className="mt-2.5 text-sm text-body">
@@ -54,6 +54,7 @@ export function QuoteFields({ value, onValue }: { value: QuoteDraft; onValue(val
         options={settings.terms.map((t) => ({ value: t, label: t === 1 ? "1 mes" : `${t} meses` }))}
         onValue={(term) => set({ term })}
       />
+      {errors.term && <p className="-mt-4 text-[13px] font-medium text-bad">{errors.term}</p>}
       <Chips<ClientType>
         label="Tipo de cliente"
         value={value.clientType}

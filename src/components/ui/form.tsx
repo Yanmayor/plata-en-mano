@@ -5,14 +5,14 @@ import { useId, useRef, type ComponentProps, type ReactNode } from "react";
 import { cx, number } from "@/lib/format";
 
 const CONTROL =
-  "h-12 w-full rounded-control border border-line bg-white px-4 text-[15px] text-ink transition-colors placeholder:text-[#8b94a3] hover:border-ink/25 focus:border-brand focus:outline-none focus:ring-3 focus:ring-brand/15 disabled:bg-field disabled:text-body";
+  "h-12 w-full rounded-control border border-line bg-white px-4 text-[15px] text-ink transition-colors placeholder:text-[#8b94a3] hover:border-ink/25 focus:border-brand focus:outline-none focus:ring-3 focus:ring-brand/15 aria-invalid:border-bad disabled:bg-field disabled:text-body";
 
-export function Field({ label, hint, children, className }: { label: string; hint?: ReactNode; children: ReactNode; className?: string }) {
+export function Field({ label, hint, error, children, className }: { label: string; hint?: ReactNode; error?: string; children: ReactNode; className?: string }) {
   return (
     <label className={cx("block", className)}>
       <span className="mb-2 block text-sm font-medium text-body">{label}</span>
       {children}
-      {hint && <span className="mt-1.5 block text-[13px] text-body">{hint}</span>}
+      {error ? <span className="mt-1.5 block text-[13px] font-medium text-bad">{error}</span> : hint && <span className="mt-1.5 block text-[13px] text-body">{hint}</span>}
     </label>
   );
 }
