@@ -62,7 +62,7 @@ function TestAccess() {
   return (
     <section className="mb-4 rounded-card border border-line bg-white p-6 shadow-card sm:p-8">
       <h2 className="text-lg">Entrar sin contraseña</h2>
-      <p className="mt-1 text-[15px] text-body">Solo en esta computadora, con los usuarios de ejemplo.</p>
+      <p className="mt-1 text-[15px] text-body">Elegí con qué usuario de ejemplo querés entrar.</p>
       <form action={action} className="mt-4 grid gap-2 min-[400px]:grid-cols-2">
         {ROLE_LIST.map((role) => (
           <Button key={role} type="submit" name="role" value={role} variant="outline" disabled={pending} className="px-3">
