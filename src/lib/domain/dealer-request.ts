@@ -28,6 +28,10 @@ export const acceptsChanges = (op: Pick<Operation, "status">) => ["en_revision",
 export const statusLabel = (op: Pick<Operation, "status" | "rejectionReason">): { label: string; tone: Tone | "idle" } =>
   isCancelled(op) ? { label: "Cancelada", tone: "idle" } : STATUS[op.status];
 
+/** Hasta este plazo no hay aviso. Más largo, el pedido queda sujeto a aprobación. */
+const LONGEST_FREE_TERM = 18;
+export const termNeedsApproval = (term: number | null) => term !== null && term > LONGEST_FREE_TERM;
+
 /** Las etapas con las que la concesionaria filtra. Cada operación está en una sola. */
 export type RequestState = "pendiente" | "proceso" | "aprobado" | "prenda" | "liberada" | "rechazado" | "cancelado";
 

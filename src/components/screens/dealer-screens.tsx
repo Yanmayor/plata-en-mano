@@ -21,6 +21,7 @@ import { useFreshForm } from "@/components/use-fresh-form";
 import { vehiclePrice } from "@/lib/data/autofill-example";
 import { findVehicle, PLATE_AUTOFILL, type FoundVehicle } from "@/lib/data/vehicle-lookup";
 import { quote } from "@/lib/domain/credit";
+import { termNeedsApproval } from "@/lib/domain/dealer-request";
 import { isOpen } from "@/lib/domain/pipeline";
 import type { Currency } from "@/lib/domain/types";
 import { requestErrors, sameName, sameVehicle, type RequestDraft, type RequestErrors } from "@/lib/domain/request-check";
@@ -477,11 +478,12 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
       {reviewing && (
         <Dialog wide title="¿Está todo bien?" onClose={() => setReviewing(false)}>
           <DialogForm submit="Enviar solicitud" onClose={() => setReviewing(false)} onSubmit={submit}>
-            {(wrongName || wrongVehicle || valueToConfirm || !vehicle.plate.trim()) && (
+            {(wrongName || wrongVehicle || valueToConfirm || termNeedsApproval(term) || !vehicle.plate.trim()) && (
               <ul className="mb-6 space-y-1.5 rounded-control bg-warn-soft px-4 py-3 text-[15px] text-warn">
                 {wrongName && <li>El {isValidDni(client.cuit) ? "DNI" : "CUIT"} figura a nombre de {person}, no de {client.name.trim()}.</li>}
                 {wrongVehicle && <li>La patente figura como {plated.brand} {plated.model} {plated.year}.</li>}
                 {valueToConfirm && <li>El valor del auto queda pendiente de confirmación.</li>}
+                {termNeedsApproval(term) && <li>El plazo de {term} cuotas está sujeto a aprobación.</li>}
                 {!vehicle.plate.trim() && <li>No cargaste la patente. Dejala vacía solo si es un 0 km.</li>}
               </ul>
             )}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CANCELLED_BY, REQUEST_STATES, requestActions, requestStateOf } from "./dealer-request";
+import { CANCELLED_BY, REQUEST_STATES, requestActions, requestStateOf, termNeedsApproval } from "./dealer-request";
 import type { OperationStatus } from "./types";
 
 const op = (status: OperationStatus, patch: { advisorId?: string; rejectionReason?: string } = {}) => ({
@@ -7,6 +7,11 @@ const op = (status: OperationStatus, patch: { advisorId?: string; rejectionReaso
 });
 
 describe("operaciones de la concesionaria", () => {
+  it("el plazo queda sujeto a aprobación después de 18 cuotas", () => {
+    expect([6, 18, null].some(termNeedsApproval)).toBe(false);
+    expect([24, 36].every(termNeedsApproval)).toBe(true);
+  });
+
   it("cada etapa cae en un solo filtro", () => {
     expect(requestStateOf(op("en_revision"))).toBe("pendiente");
     expect(requestStateOf(op("en_revision", { advisorId: "a" }))).toBe("proceso");

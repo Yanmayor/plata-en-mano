@@ -5,6 +5,7 @@ import { usePlatform, type QuoteDraft } from "@/components/platform-provider";
 import { Chips, Field, MoneyInput } from "@/components/ui/form";
 import { quote } from "@/lib/domain/credit";
 import type { ClientType, Currency } from "@/lib/domain/types";
+import { termNeedsApproval } from "@/lib/domain/dealer-request";
 import { cx, money, SYMBOL } from "@/lib/format";
 import { CLIENT_TYPES } from "@/lib/roles";
 
@@ -64,7 +65,7 @@ function TermChips({ terms, value, onValue }: { terms: number[]; value: number |
 
 /** Los campos del cotizador de la web: moneda, monto, valor, plazo y tipo de cliente. */
 export function QuoteFields({ value, onValue, errors = {}, compact = false, companies = true }: { value: QuoteDraft; /** Ocupa menos alto. El valor del auto lo muestra la pantalla en otro bloque. */ compact?: boolean; /** Ofrecer "Empresa" como tipo de cliente. */ companies?: boolean; onValue(value: QuoteDraft): void; errors?: { amount?: string; vehicleValue?: string; term?: string } }) {
-  const { settings } = usePlatform().data;
+  const { data: { settings }, me } = usePlatform();
   const set = (patch: Partial<QuoteDraft>) => onValue({ ...value, ...patch });
   const buying = value.type === "compra";
   const limits = quote(value, settings);
@@ -110,6 +111,11 @@ export function QuoteFields({ value, onValue, errors = {}, compact = false, comp
           onValue={(term) => set({ term })}
         />
       )}
+      <div aria-live="polite" className="empty:hidden">
+        {me.role === "concesionaria" && termNeedsApproval(value.term) && (
+          <p className="-mt-1 rounded-control bg-warn-soft px-4 py-2.5 text-[15px] text-warn"><strong className="font-medium">Sujeto a aprobación</strong> por el plazo de {value.term} cuotas.</p>
+        )}
+      </div>
       {errors.term && <p className="-mt-2 text-[13px] font-medium text-bad">{errors.term}</p>}
       <Chips<ClientType>
         label="Tipo de cliente"
