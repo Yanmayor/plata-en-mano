@@ -42,7 +42,7 @@ export function RequestDialog({ op, onClose }: { op: OperationView; onClose(): v
           </p>
         )}
         <VehicleFields value={vehicle} onValue={setVehicle} plateRequired={false} />
-        <div className="mt-6"><QuoteFields value={draft} onValue={(next) => setDraft({ ...draft, ...next })} /></div>
+        <div className="mt-6"><QuoteFields companies={op.clientType === "empresa"} value={draft} onValue={(next) => setDraft({ ...draft, ...next })} /></div>
         <p aria-live="polite" className="mt-5 rounded-control bg-brand-soft px-4 py-3 text-[15px]">
           {ready ? (
             <>

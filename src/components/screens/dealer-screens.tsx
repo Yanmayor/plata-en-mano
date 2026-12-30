@@ -346,7 +346,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
               )}
             </div>
             <div className="mt-6">
-              <Field label="Nombre completo o razón social" error={shown.name}>
+              <Field label="Nombre completo" error={shown.name}>
                 <Input name="name" readOnly={nameLocked} aria-readonly={nameLocked} aria-invalid={!!shown.name} value={client.name} onChange={(e) => setClient({ ...client, name: e.target.value })} />
               </Field>
               {nameLocked && (
@@ -364,7 +364,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
               </Field>
             </div>
           </Card>
-          <Card title="Crédito"><QuoteFields value={current} onValue={setDraft} errors={shown} valueElsewhere /></Card>
+          <Card title="Crédito"><QuoteFields value={current} onValue={setDraft} errors={shown} valueElsewhere companies={false} /></Card>
         </div>
         <Card title="Cómo se paga el auto" className="lg:sticky lg:top-24">
           <div aria-live="polite">

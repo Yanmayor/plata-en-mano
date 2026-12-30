@@ -36,7 +36,7 @@ export function VehicleValueField({ label, value, onValue, error, locked = false
 }
 
 /** Los campos del cotizador de la web: moneda, monto, valor, plazo y tipo de cliente. */
-export function QuoteFields({ value, onValue, errors = {}, valueElsewhere = false }: { value: QuoteDraft; /** La pantalla ya muestra el valor del auto en otro bloque. */ valueElsewhere?: boolean; onValue(value: QuoteDraft): void; errors?: { amount?: string; vehicleValue?: string; term?: string } }) {
+export function QuoteFields({ value, onValue, errors = {}, valueElsewhere = false, companies = true }: { value: QuoteDraft; /** La pantalla ya muestra el valor del auto en otro bloque. */ valueElsewhere?: boolean; /** Ofrecer "Empresa" como tipo de cliente. */ companies?: boolean; onValue(value: QuoteDraft): void; errors?: { amount?: string; vehicleValue?: string; term?: string } }) {
   const { settings } = usePlatform().data;
   const set = (patch: Partial<QuoteDraft>) => onValue({ ...value, ...patch });
   const buying = value.type === "compra";
@@ -83,7 +83,7 @@ export function QuoteFields({ value, onValue, errors = {}, valueElsewhere = fals
       <Chips<ClientType>
         label="Tipo de cliente"
         value={value.clientType}
-        options={(Object.keys(CLIENT_TYPES) as ClientType[]).map((t) => ({ value: t, label: CLIENT_TYPES[t] }))}
+        options={(Object.keys(CLIENT_TYPES) as ClientType[]).filter((t) => companies || t !== "empresa").map((t) => ({ value: t, label: CLIENT_TYPES[t] }))}
         onValue={(clientType) => set({ clientType })}
       />
     </div>
