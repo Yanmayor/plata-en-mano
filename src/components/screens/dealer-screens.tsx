@@ -304,7 +304,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
         onFocus={(event) => {
           if (!clicking.current) workOn(event.target);
         }}
-        className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,27rem)]"
+        className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,27rem)] lg:grid-rows-[auto_1fr]"
       >
         <div className="space-y-4">
           <FormSection
@@ -421,8 +421,11 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
             </div>
           </FormSection>
         </div>
-        <div data-section="credito" className="space-y-4">
+        <div data-section="credito" className="lg:col-start-2 lg:row-span-2">
           <Card compact title="Crédito"><QuoteFields compact value={current} onValue={setDraft} errors={shown} companies={false} /></Card>
+        </div>
+        {/* En computadora va debajo de Auto y Cliente, que se achican al completarse. */}
+        <div data-section="pago" className="lg:col-start-1 lg:row-start-2">
           <Card compact title="Cómo se paga el auto">
             <div aria-live="polite">
               {ready ? (
