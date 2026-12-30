@@ -326,7 +326,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                       ? "Buscando el nombre…"
                       : nameSearch === "falla"
                         ? "No pudimos buscar el nombre. Escribilo vos."
-                        : "El CUIT es válido, pero no encontramos el nombre. Escribilo vos."}
+                        : "No encontramos ese CUIT. Escribí el nombre vos."}
                   </p>
                 )
               )}

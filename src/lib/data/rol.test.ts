@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { sameName } from "../domain/request-check";
 import { nameFromSearch, searchRol } from "./rol";
+import { exampleSearch } from "./rol-example";
 
 const CUIT = "20990000787";
 /** Con la forma del ejemplo de la guía de ROL. */
@@ -21,6 +22,12 @@ describe("búsqueda de ROL", () => {
     const [url, options] = request.mock.calls[0];
     expect(url).toBe(`https://informe.riesgoonline.com/api/informes?buscar=${CUIT}`);
     expect(options).toMatchObject({ method: "GET", headers: { authorization: "Bearer clave-de-prueba" } });
+  });
+
+  it("el mock responde con el mismo formato que ROL", () => {
+    expect(Object.keys(exampleSearch("20993001113"))).toEqual(Object.keys(FOUND));
+    expect(nameFromSearch(exampleSearch("20993001113"), "20993001113")).toBe("Martín Quiroga");
+    expect(nameFromSearch(exampleSearch(CUIT), CUIT)).toBeNull();
   });
 
   it("descarta a quien tenga otro CUIT", () => {
