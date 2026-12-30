@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isValidCuit } from "../domain/validation";
 import { nameByCuit, vehiclePrice } from "./autofill-example";
+import { findVehicle } from "./vehicle-lookup";
 
 const price = (brand: string, model: string, year: string) => vehiclePrice({ brand, model, year });
 
@@ -22,5 +23,10 @@ describe("autocompletado de ejemplo", () => {
     expect(nameByCuit("20-99300111-3")).toBe("Martín Quiroga");
     expect(isValidCuit("20993001113")).toBe(true);
     expect(nameByCuit("20-12345678-6")).toBeNull();
+  });
+
+  it("con la patente trae el auto y su valor", async () => {
+    expect(await findVehicle("ae 123 bc")).toEqual({ brand: "Toyota", model: "Hilux", year: 2019, value: 32_900 });
+    expect(await findVehicle("AA111AA")).toBeNull();
   });
 });

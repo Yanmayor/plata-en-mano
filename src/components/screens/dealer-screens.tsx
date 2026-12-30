@@ -2,23 +2,25 @@
 
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { FundingSplit } from "@/components/operation/funding";
 import { OperationsList } from "@/components/operation/operations-list";
 import { QuoteFields } from "@/components/operation/quote-fields";
-import { EMPTY_VEHICLE, toVehicle, VehicleFields, type VehicleDraft } from "@/components/operation/vehicle-fields";
+import { PlateSearch } from "@/components/operation/plate-search";
+import { CarFields, EMPTY_VEHICLE, toVehicle, type VehicleDraft } from "@/components/operation/vehicle-fields";
 import { usePlatform, type QuoteDraft } from "@/components/platform-provider";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card, Empty, PageHeader, StatusBadge } from "@/components/ui/display";
 import { Dialog, DialogForm } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/form";
 import { useFreshForm } from "@/components/use-fresh-form";
-import { nameByCuit, vehicleByPlate, vehiclePrice } from "@/lib/data/autofill-example";
+import { nameByCuit, vehiclePrice } from "@/lib/data/autofill-example";
+import { findVehicle, type FoundVehicle } from "@/lib/data/vehicle-lookup";
 import { quote } from "@/lib/domain/credit";
 import { isOpen } from "@/lib/domain/pipeline";
 import type { Currency } from "@/lib/domain/types";
 import { requestErrors, sameName, sameVehicle, type RequestDraft, type RequestErrors } from "@/lib/domain/request-check";
-import { isValidCuit, normalizeCuit, normalizePlate } from "@/lib/domain/validation";
+import { isValidCuit, isValidPlate, normalizeCuit, normalizePlate } from "@/lib/domain/validation";
 import { cuit as showCuit, exactMoney, longDate, money, percent, plate as showPlate } from "@/lib/format";
 import { CLIENT_TYPES } from "@/lib/roles";
 import { operationsFor, vehicleName, type OperationView } from "@/lib/selectors";
@@ -103,6 +105,11 @@ function Mismatch({ children, action, onUse }: { children: ReactNode; action: st
   );
 }
 
+type Lookup = { status: "nada" | "buscando" | "desconocida" | "falla" } | { status: "encontrada"; found: FoundVehicle };
+
+/** El valor que da la patente vale mientras sea el mismo auto. */
+const referenceOf = (vehicle: VehicleDraft, found: FoundVehicle | null) => (found && sameVehicle(vehicle, found) ? found.value : vehiclePrice(vehicle));
+
 const START: QuoteDraft = { type: "compra", currency: "USD", amount: null, vehicleValue: null, term: 12, clientType: "particular" };
 
 export function DealerRequestScreen() {
@@ -116,6 +123,9 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
   const router = useRouter();
   const [draft, setDraft] = useState(START);
   const [vehicle, setVehicle] = useState(EMPTY_VEHICLE);
+  const [lookup, setLookup] = useState<Lookup>({ status: "nada" });
+  const [editingCar, setEditingCar] = useState(false);
+  const lastSearch = useRef(0);
   const [client, setClient] = useState({ name: "", cuit: "", email: "", phone: "" });
   // Un error se muestra al salir del campo. Los vacíos, recién al querer enviar.
   const [touched, setTouched] = useState<string[]>([]);
@@ -129,11 +139,12 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
   const result = quote(current, settings, table);
   const ready = result.status === "automatica" || result.status === "evaluacion";
 
-  const price = vehiclePrice(vehicle);
+  const plated = lookup.status === "encontrada" ? lookup.found : null;
+  const searching = lookup.status === "buscando";
+  const price = referenceOf(vehicle, plated);
   const vehicleDone = !!vehicle.brand.trim() && !!vehicle.model.trim() && vehicle.year.length === 4;
   const personOf = (cuit: string) => nameByCuit(cuit) ?? (isValidCuit(cuit) ? (data.users.find((u) => u.cuit === normalizeCuit(cuit))?.name ?? null) : null);
   const person = personOf(client.cuit);
-  const plated = vehicleByPlate(vehicle.plate);
 
   const request: RequestDraft = { ...vehicle, ...client, amount: draft.amount, vehicleValue: draft.vehicleValue, term };
   const errors = requestErrors(request, data.now);
@@ -144,14 +155,46 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
   const pending = Object.keys(errors).length;
   const wrongName = !!person && client.name.trim().length >= 3 && !sameName(client.name, person);
   const wrongVehicle = !!plated && !sameVehicle(vehicle, plated);
+  // En gris mientras sea lo que trajo la patente y nadie haya pedido editarlo.
+  const locked = searching || (!!plated && !wrongVehicle && !editingCar);
 
   // Lo que ya escribieron a mano no se pisa: solo se completa lo vacío o lo que se había completado solo.
-  function changeVehicle(typed: VehicleDraft) {
-    const found = normalizePlate(typed.plate) !== normalizePlate(vehicle.plate) ? vehicleByPlate(typed.plate) : null;
-    const next = found && !typed.brand.trim() && !typed.model.trim() && !typed.year ? { ...typed, ...found, year: String(found.year) } : typed;
+  async function changePlate(plate: string) {
+    if (normalizePlate(plate) === normalizePlate(vehicle.plate)) return setVehicle({ ...vehicle, plate });
+    // Con otra patente, lo que había completado la anterior ya no corresponde.
+    const filled = !!plated && vehicle.brand === plated.brand && vehicle.model === plated.model && vehicle.year === String(plated.year);
+    const next = filled ? { ...EMPTY_VEHICLE, plate } : { ...vehicle, plate };
+    const oldPrice = filled ? null : price;
     setVehicle(next);
-    const nextPrice = vehiclePrice(next);
+    setEditingCar(false);
+    if (filled && price !== null) setDraft((d) => (d.vehicleValue === price ? { ...d, vehicleValue: null } : d));
+
+    const search = ++lastSearch.current;
+    if (!isValidPlate(plate)) return setLookup({ status: "nada" });
+    setLookup({ status: "buscando" });
+    const answer = await findVehicle(normalizePlate(plate)).then<Lookup, Lookup>(
+      (found) => (found ? { status: "encontrada", found } : { status: "desconocida" }),
+      () => ({ status: "falla" }),
+    );
+    // Si mientras tanto cambiaron la patente, esta respuesta ya no sirve.
+    if (search !== lastSearch.current) return;
+    setLookup(answer);
+    if (answer.status !== "encontrada") return;
+    const { brand, model, year, value } = answer.found;
+    const empty = !next.brand.trim() && !next.model.trim() && !next.year;
+    if (empty) setVehicle((v) => ({ ...v, brand, model, year: String(year) }));
+    if (empty || sameVehicle(next, answer.found)) {
+      setDraft((d) => (d.vehicleValue === null || d.vehicleValue === oldPrice ? { ...d, vehicleValue: value } : d));
+    }
+  }
+  function changeVehicle(next: VehicleDraft) {
+    setVehicle(next);
+    const nextPrice = referenceOf(next, plated);
     if (nextPrice !== price && (draft.vehicleValue === null || draft.vehicleValue === price)) setDraft({ ...draft, vehicleValue: nextPrice });
+  }
+  function editCar(from: HTMLElement, field: "brand" | "vehicleValue") {
+    setEditingCar(true);
+    from.closest("form")?.querySelector<HTMLInputElement>(`input[name="${field}"]`)?.focus();
   }
   function changeCuit(cuit: string) {
     const nextPerson = personOf(cuit);
@@ -193,30 +236,66 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
       >
         <div className="space-y-6">
           <Card title="El auto">
-            <VehicleFields value={vehicle} onValue={changeVehicle} plateRequired={false} errors={shown} />
+            <PlateSearch value={vehicle.plate} onValue={changePlate} error={shown.plate} searching={searching} />
             <div aria-live="polite">
+              {searching && <p className="mt-5 text-[15px] text-body">Buscando la patente…</p>}
+              {(lookup.status === "desconocida" || lookup.status === "falla") && (
+                <p className="mt-5 rounded-control bg-warn-soft px-4 py-3 text-[15px] text-warn">
+                  {lookup.status === "desconocida" ? "No encontramos esta patente, cargá los datos a mano." : "No pudimos buscar la patente. Cargá los datos a mano."}
+                </p>
+              )}
               {plated && (wrongVehicle ? (
-                <Mismatch action="Usar estos datos" onUse={() => changeVehicle({ ...vehicle, ...plated, year: String(plated.year) })}>
+                <Mismatch
+                  action="Usar estos datos"
+                  onUse={() => {
+                    setEditingCar(false);
+                    changeVehicle({ plate: vehicle.plate, brand: plated.brand, model: plated.model, year: String(plated.year) });
+                  }}
+                >
                   Esa patente figura como <strong className="font-medium">{plated.brand} {plated.model} {plated.year}</strong> y no coincide con lo que cargaste.
                 </Mismatch>
               ) : (
                 <p className="mt-5 rounded-control bg-ok-soft px-4 py-3 text-[15px] text-ok">La patente coincide: <strong className="font-medium">{plated.brand} {plated.model} {plated.year}</strong></p>
               ))}
+            </div>
+            <div className="mt-6 grid gap-5 sm:grid-cols-3">
+              <CarFields value={vehicle} onValue={changeVehicle} errors={shown} locked={locked} />
+            </div>
+            {locked && !searching && (
+              <button type="button" className="mt-2.5 text-[13px] font-medium text-brand hover:underline" onClick={(e) => editCar(e.currentTarget, "brand")}>
+                ¿No coincide? editar
+              </button>
+            )}
+            <div aria-live="polite">
               {price !== null ? (
                 <p className="mt-5 rounded-control bg-brand-soft px-4 py-3 text-[15px]">
                   Valor de referencia: <strong className="font-medium">{money(price, currency)}</strong>.{" "}
                   {draft.vehicleValue === price ? (
-                    "Ya lo completamos abajo y lo podés cambiar."
+                    locked ? "Ya lo completamos abajo." : "Ya lo completamos abajo y lo podés cambiar."
                   ) : (
                     <button type="button" className="font-medium text-brand hover:underline" onClick={() => setDraft({ ...draft, vehicleValue: price })}>Usar este valor</button>
                   )}
                 </p>
               ) : (
-                vehicleDone && <p className="mt-5 text-[15px] text-body">No tenemos un valor de referencia para este auto. Cargalo abajo.</p>
+                vehicleDone && !searching && <p className="mt-5 text-[15px] text-body">No tenemos un valor de referencia para este auto. Cargalo abajo.</p>
               )}
             </div>
           </Card>
-          <Card title="La financiación"><QuoteFields value={current} onValue={setDraft} errors={shown} /></Card>
+          <Card title="La financiación">
+            <QuoteFields
+              value={current}
+              onValue={setDraft}
+              errors={shown}
+              valueLock={
+                locked && price !== null && draft.vehicleValue === price && (
+                  <>
+                    Es el valor de referencia de la patente.{" "}
+                    <button type="button" className="font-medium text-brand hover:underline" onClick={(e) => editCar(e.currentTarget, "vehicleValue")}>¿No coincide? editar</button>
+                  </>
+                )
+              }
+            />
+          </Card>
           <Card title="Tu cliente">
             <div className="grid gap-5 sm:grid-cols-2">
               <Field label="Nombre completo o razón social" error={shown.name}>

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { usePlatform, type QuoteDraft } from "@/components/platform-provider";
 import { Chips, Field, MoneyInput } from "@/components/ui/form";
 import { quote } from "@/lib/domain/credit";
@@ -14,7 +15,7 @@ const EXAMPLES: Record<Currency, [string, string]> = {
 const CURRENCY_LABEL: Record<Currency, string> = { ARS: "Pesos (ARS)", USD: "Dólares (USD)" };
 
 /** Los campos del cotizador de la web: moneda, monto, valor, plazo y tipo de cliente. */
-export function QuoteFields({ value, onValue, errors = {} }: { value: QuoteDraft; onValue(value: QuoteDraft): void; errors?: { amount?: string; vehicleValue?: string; term?: string } }) {
+export function QuoteFields({ value, onValue, errors = {}, valueLock }: { value: QuoteDraft; /** Deja el valor del auto en gris y muestra esto debajo. */ valueLock?: ReactNode; onValue(value: QuoteDraft): void; errors?: { amount?: string; vehicleValue?: string; term?: string } }) {
   const { settings } = usePlatform().data;
   const set = (patch: Partial<QuoteDraft>) => onValue({ ...value, ...patch });
   const buying = value.type === "compra";
@@ -36,8 +37,9 @@ export function QuoteFields({ value, onValue, errors = {} }: { value: QuoteDraft
       </Field>
       <div>
         <Field label={buying ? "Valor del vehículo a comprar" : "Valor de tu vehículo (garantía)"} error={errors.vehicleValue}>
-          <MoneyInput name="vehicleValue" aria-invalid={!!errors.vehicleValue} prefix={SYMBOL[value.currency]} placeholder={valueExample} value={value.vehicleValue} onValue={(vehicleValue) => set({ vehicleValue })} />
+          <MoneyInput name="vehicleValue" readOnly={!!valueLock} aria-readonly={!!valueLock} aria-invalid={!!errors.vehicleValue} prefix={SYMBOL[value.currency]} placeholder={valueExample} value={value.vehicleValue} onValue={(vehicleValue) => set({ vehicleValue })} />
         </Field>
+        {valueLock && <p className="mt-2 text-[13px] text-body">{valueLock}</p>}
         {limits.autoAmount > 0 && (
           <p className="mt-2.5 text-sm text-body">
             Podés pedir hasta{" "}

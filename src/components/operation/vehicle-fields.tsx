@@ -17,21 +17,33 @@ export const toVehicle = (draft: VehicleDraft): Vehicle => ({
   plate: draft.plate.trim() || null,
 });
 
-export function VehicleFields({ value, onValue, plateRequired, errors = {} }: { value: VehicleDraft; onValue(value: VehicleDraft): void; plateRequired: boolean; errors?: Partial<Record<keyof VehicleDraft, string>> }) {
+type Errors = Partial<Record<keyof VehicleDraft, string>>;
+
+/** Marca, modelo y año. `locked`: ya los completó la patente y se ven en gris. */
+export function CarFields({ value, onValue, errors = {}, locked = false }: { value: VehicleDraft; onValue(value: VehicleDraft): void; errors?: Errors; locked?: boolean }) {
   const set = (patch: Partial<VehicleDraft>) => onValue({ ...value, ...patch });
+  const lock = { readOnly: locked, "aria-readonly": locked };
   return (
-    <div className="grid gap-5 sm:grid-cols-2">
+    <>
       <Field label="Marca" error={errors.brand}>
-        <Input name="brand" aria-invalid={!!errors.brand} value={value.brand} onChange={(e) => set({ brand: e.target.value })} placeholder="Toyota" />
+        <Input name="brand" {...lock} aria-invalid={!!errors.brand} value={value.brand} onChange={(e) => set({ brand: e.target.value })} placeholder="Toyota" />
       </Field>
       <Field label="Modelo" error={errors.model}>
-        <Input name="model" aria-invalid={!!errors.model} value={value.model} onChange={(e) => set({ model: e.target.value })} placeholder="Corolla XEi" />
+        <Input name="model" {...lock} aria-invalid={!!errors.model} value={value.model} onChange={(e) => set({ model: e.target.value })} placeholder="Corolla XEi" />
       </Field>
       <Field label="Año" error={errors.year}>
-        <Input name="year" aria-invalid={!!errors.year} inputMode="numeric" maxLength={4} value={value.year} onChange={(e) => set({ year: e.target.value.replace(/\D/g, "") })} placeholder="2021" />
+        <Input name="year" {...lock} aria-invalid={!!errors.year} inputMode="numeric" maxLength={4} value={value.year} onChange={(e) => set({ year: e.target.value.replace(/\D/g, "") })} placeholder="2021" />
       </Field>
-      <Field label="Patente" error={errors.plate} hint={plateRequired ? undefined : "Dejala vacía si es un 0 km."}>
-        <Input name="plate" aria-invalid={!!errors.plate} value={value.plate} maxLength={9} onChange={(e) => set({ plate: e.target.value.toUpperCase() })} placeholder="AB123CD" />
+    </>
+  );
+}
+
+export function VehicleFields({ value, onValue, plateRequired }: { value: VehicleDraft; onValue(value: VehicleDraft): void; plateRequired: boolean }) {
+  return (
+    <div className="grid gap-5 sm:grid-cols-2">
+      <CarFields value={value} onValue={onValue} />
+      <Field label="Patente" hint={plateRequired ? undefined : "Dejala vacía si es un 0 km."}>
+        <Input name="plate" value={value.plate} maxLength={9} onChange={(e) => onValue({ ...value, plate: e.target.value.toUpperCase() })} placeholder="AB123CD" />
       </Field>
     </div>
   );

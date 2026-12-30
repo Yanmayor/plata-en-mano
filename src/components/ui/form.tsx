@@ -5,7 +5,7 @@ import { useId, useRef, type ComponentProps, type ReactNode } from "react";
 import { cx, number } from "@/lib/format";
 
 const CONTROL =
-  "h-12 w-full rounded-control border border-line bg-white px-4 text-[15px] text-ink transition-colors placeholder:text-[#8b94a3] hover:border-ink/25 focus:border-brand focus:outline-none focus:ring-3 focus:ring-brand/15 aria-invalid:border-bad disabled:bg-field disabled:text-body";
+  "h-12 w-full rounded-control border border-line bg-white px-4 text-[15px] text-ink transition-colors placeholder:text-[#8b94a3] hover:border-ink/25 focus:border-brand focus:outline-none focus:ring-3 focus:ring-brand/15 aria-invalid:border-bad aria-readonly:bg-field aria-readonly:text-body disabled:bg-field disabled:text-body";
 
 export function Field({ label, hint, error, children, className }: { label: string; hint?: ReactNode; error?: string; children: ReactNode; className?: string }) {
   return (
