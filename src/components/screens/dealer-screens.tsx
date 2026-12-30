@@ -304,7 +304,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
         onFocus={(event) => {
           if (!clicking.current) workOn(event.target);
         }}
-        className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,27rem)] lg:grid-rows-[auto_1fr]"
+        className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_27rem] xl:grid-cols-[minmax(0,1fr)_30rem] lg:grid-rows-[auto_1fr]"
       >
         <div className="space-y-4">
           <FormSection

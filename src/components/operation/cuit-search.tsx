@@ -1,4 +1,4 @@
-import { IdCard, LoaderCircle } from "lucide-react";
+import { IdCard, LoaderCircle, Zap } from "lucide-react";
 import { useId } from "react";
 import { cx } from "@/lib/format";
 
@@ -8,7 +8,9 @@ export function CuitSearch({ value, onValue, error, searching }: { value: string
   const Icon = searching ? LoaderCircle : IdCard;
   return (
     <div>
-      <label htmlFor={id} className="mb-2 block font-medium">CUIT o CUIL</label>
+      <label htmlFor={id} className="mb-2 flex items-center gap-2 font-medium">
+        <Zap className="size-5 shrink-0 text-brand" aria-hidden /> CUIT o CUIL
+      </label>
       <span className="relative block">
         <Icon className={cx("pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-body", searching && "animate-spin")} aria-hidden />
         <input
