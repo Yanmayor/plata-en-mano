@@ -95,6 +95,16 @@ function Mismatch({ children, action, onUse }: { children: ReactNode; action: st
   );
 }
 
+/** Lo que se completó solo, en una línea. Al editarlo vuelven los campos. */
+function Matched({ text, check, onEdit }: { text: string; check: string; onEdit(from: HTMLElement): void }) {
+  return (
+    <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-ok-soft px-4 py-2.5 text-[15px] text-ok">
+      <strong className="flex items-center gap-1.5 font-medium">{text} <Check className="size-4.5 shrink-0" aria-label={check} /></strong>
+      <button type="button" className="text-[13px] font-medium text-brand hover:underline" onClick={(e) => onEdit(e.currentTarget)}>¿No coincide? editar</button>
+    </p>
+  );
+}
+
 type Lookup = { status: "nada" | "buscando" | "desconocida" | "falla" } | { status: "encontrada"; found: FoundVehicle };
 
 /** El valor que da la patente vale mientras sea el mismo auto. */
@@ -202,8 +212,9 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
     from.closest("form")?.querySelector<HTMLInputElement>('input[name="vehicleValue"]')?.focus();
   }
   function editName(from: HTMLElement) {
-    setEditingName(true);
-    from.closest("form")?.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
+    const form = from.closest("form");
+    flushSync(() => setEditingName(true));
+    form?.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
   }
   async function changeCuit(cuit: string) {
     if (normalizeCuit(cuit) === normalizeCuit(client.cuit)) return setClient({ ...client, cuit });
@@ -278,12 +289,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                   Esa patente figura como <strong className="font-medium">{plated.brand} {plated.model} {plated.year}</strong> y no coincide con lo que cargaste.
                 </Mismatch>
               ) : (
-                !editingCar && (
-                  <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-ok-soft px-4 py-2.5 text-[15px] text-ok">
-                    <strong className="flex items-center gap-1.5 font-medium">{plated.brand} {plated.model} {plated.year} <Check className="size-4.5" aria-label="coincide con la patente" /></strong>
-                    <button type="button" className="text-[13px] font-medium text-brand hover:underline" onClick={(e) => editCar(e.currentTarget)}>¿No coincide? editar</button>
-                  </p>
-                )
+                !editingCar && <Matched text={`${plated.brand} ${plated.model} ${plated.year}`} check="coincide con la patente" onEdit={editCar} />
               ))}
             </div>
             {!(carMatches && !editingCar) && (
@@ -329,10 +335,12 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                 <Mismatch action="Usar este nombre" onUse={() => { setEditingName(false); setClient({ ...client, name: person }); }}>
                   Ese CUIT figura a nombre de <strong className="font-medium">{person}</strong> y no coincide con el nombre que escribiste.
                 </Mismatch>
-              ) : person ? (
+              ) : nameLocked ? (
+                <Matched text={client.name} check="coincide con el CUIT" onEdit={editName} />
+              ) : person && client.name !== person ? (
                 <p className="mt-3 rounded-control bg-ok-soft px-4 py-2.5 text-[15px] text-ok">Cliente: <strong className="font-medium">{person}</strong></p>
               ) : (
-                nameSearch !== "nada" && (
+                !person && nameSearch !== "nada" && (
                   <p className="mt-3 text-[15px] text-body">
                     {nameSearch === "buscando"
                       ? "Buscando el nombre…"
@@ -343,16 +351,11 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                 )
               )}
             </div>
-            <div className="mt-4">
-              <Field label="Nombre completo" error={shown.name}>
-                <Input name="name" readOnly={nameLocked} aria-readonly={nameLocked} aria-invalid={!!shown.name} value={client.name} onChange={(e) => setClient({ ...client, name: e.target.value })} />
+            {!nameLocked && (
+              <Field label="Nombre completo" error={shown.name} className="mt-4">
+                <Input name="name" aria-invalid={!!shown.name} value={client.name} onChange={(e) => setClient({ ...client, name: e.target.value })} />
               </Field>
-              {nameLocked && (
-                <button type="button" className="mt-1.5 text-[13px] font-medium text-brand hover:underline" onClick={(e) => editName(e.currentTarget)}>
-                  ¿No coincide? editar
-                </button>
-              )}
-            </div>
+            )}
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <Field label="Email" error={shown.email}>
                 <Input name="email" aria-invalid={!!shown.email} type="email" value={client.email} onChange={(e) => setClient({ ...client, email: e.target.value })} />
