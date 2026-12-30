@@ -285,7 +285,7 @@ describe("pedidos de la concesionaria", () => {
     expect(await api.editRequest("u-norte", op.id, edit(op, { amount: 5_000, note: "Cambió el celular" }))).toBe("pedido");
     expect(await ds.operations.get(op.id)).toEqual(before);
     expect((await history(op.id)).at(-1)).toBe('Pidió un cambio: monto de US$ 4.000 a US$ 5.000; "Cambió el celular"');
-    await expect(api.updateVehicle("u-norte", op.id, { vehicle: { ...op.vehicle, year: 2020 }, vehicleValue: op.vehicleValue })).rejects.toThrow("Mis pedidos");
+    await expect(api.updateVehicle("u-norte", op.id, { vehicle: { ...op.vehicle, year: 2020 }, vehicleValue: op.vehicleValue })).rejects.toThrow("Pedí el cambio");
   });
 
   it("guardar sin cambios no suma nada, y no acepta datos inválidos ni pedidos ajenos", async () => {

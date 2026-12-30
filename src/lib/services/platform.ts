@@ -352,7 +352,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       );
       ensure(
         actor.role === "asesor" || !sentByDealer(op) || isPending(op),
-        "Ya la está trabajando un asesor. Pedí el cambio desde Mis pedidos.",
+        "Ya la está trabajando un asesor. Pedí el cambio desde la operación.",
       );
       ensure(acceptsChanges(op), "La prenda ya está en trámite: el auto no se puede cambiar.");
       ensure(input.vehicleValue === op.vehicleValue || op.status === "en_revision", "El valor del auto solo se cambia durante la revisión.");

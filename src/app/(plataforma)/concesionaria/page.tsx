@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { DealerOperationsScreen } from "@/components/screens/dealer-screens";
+import { DealerOperationsScreen } from "@/components/screens/dealer-operations-screen";
 
 export const metadata: Metadata = { title: "Operaciones" };
 

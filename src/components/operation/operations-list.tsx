@@ -1,6 +1,5 @@
 "use client";
 
-import { Search } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { usePlatform } from "@/components/platform-provider";
@@ -10,6 +9,7 @@ import { isCancelled } from "@/lib/domain/dealer-request";
 import { isOpen } from "@/lib/domain/pipeline";
 import { money, plate, shortDate } from "@/lib/format";
 import { matches, vehicleName, type OperationView } from "@/lib/selectors";
+import { OperationSearch } from "./operation-search";
 
 type Filter = "curso" | "liberadas" | "rechazadas" | "canceladas" | "valor" | "todas";
 const FILTERS: { value: Filter; label: string; test(op: OperationView): boolean }[] = [
@@ -21,12 +21,12 @@ const FILTERS: { value: Filter; label: string; test(op: OperationView): boolean 
   { value: "todas", label: "Todas", test: () => true },
 ];
 
+/** La lista del equipo. La concesionaria tiene la suya, con acciones. */
 export function OperationsList({ operations }: { operations: OperationView[] }) {
   const { me } = usePlatform();
   const [filter, setFilter] = useState<Filter>("curso");
   const [query, setQuery] = useState("");
   const rows = operations.filter((op) => FILTERS.find((f) => f.value === filter)!.test(op) && matches(op, query));
-  const showDealer = me.role !== "concesionaria";
   const showAdvisor = me.role !== "asesor";
 
   return (
@@ -40,17 +40,7 @@ export function OperationsList({ operations }: { operations: OperationView[] }) 
           onValue={setFilter}
           options={FILTERS.filter((f) => !["canceladas", "valor"].includes(f.value) || filter === f.value || operations.some(f.test)).map((f) => ({ value: f.value, label: `${f.label} ${operations.filter(f.test).length}` }))}
         />
-        <label className="relative w-full sm:w-72">
-          <span className="sr-only">Buscar operaciones</span>
-          <Search className="absolute top-1/2 left-4 size-4 -translate-y-1/2 text-body" aria-hidden />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cliente, auto, patente o código"
-            className="h-11 w-full rounded-full border border-line bg-white pr-4 pl-10 text-sm placeholder:text-body/80 focus:border-brand focus:ring-3 focus:ring-brand/15 focus:outline-none"
-          />
-        </label>
+        <OperationSearch value={query} onValue={setQuery} />
       </div>
 
       {rows.length === 0 ? (
@@ -65,7 +55,7 @@ export function OperationsList({ operations }: { operations: OperationView[] }) 
                 <tr className="[&>th]:px-5 [&>th]:py-3.5 [&>th]:font-medium">
                   <th scope="col">Auto</th>
                   <th scope="col">Cliente</th>
-                  {showDealer && <th scope="col" className="hidden lg:table-cell">Concesionaria</th>}
+                  <th scope="col" className="hidden lg:table-cell">Concesionaria</th>
                   {showAdvisor && <th scope="col" className="hidden lg:table-cell">Asesor</th>}
                   <th scope="col" className="text-right">Préstamo</th>
                   <th scope="col">Estado</th>
@@ -84,10 +74,10 @@ export function OperationsList({ operations }: { operations: OperationView[] }) 
                       </span>
                     </td>
                     <td>{op.client.name}</td>
-                    {showDealer && <td className="hidden lg:table-cell">{op.dealer?.name ?? <span className="text-body">Particular</span>}</td>}
+                    <td className="hidden lg:table-cell">{op.dealer?.name ?? <span className="text-body">Particular</span>}</td>
                     {showAdvisor && <td className="hidden lg:table-cell">{op.advisor?.name ?? <span className="text-body">Sin asignar</span>}</td>}
                     <td className="tnum text-right whitespace-nowrap">{money(op.amount, op.currency)}</td>
-                    <td><StatusBadge op={op} dealer={!showDealer} />{op.valuePending && <span className="mt-1.5 block text-[13px] text-warn">{showDealer ? "Valor a confirmar" : "Valor pendiente de confirmación"}</span>}</td>
+                    <td><StatusBadge op={op} />{op.valuePending && <span className="mt-1.5 block text-[13px] text-warn">Valor a confirmar</span>}</td>
                     <td className="text-right whitespace-nowrap text-body">{shortDate(op.createdAt)}</td>
                   </tr>
                 ))}
@@ -104,7 +94,7 @@ export function OperationsList({ operations }: { operations: OperationView[] }) 
                   <span className="tnum font-medium whitespace-nowrap">{money(op.amount, op.currency)}</span>
                 </div>
                 <p className="mt-0.5 mb-3 text-sm text-body">{op.client.name} · {op.code}</p>
-                <StatusBadge op={op} dealer={!showDealer} />{op.valuePending && <span className="mt-1.5 block text-[13px] text-warn">{showDealer ? "Valor a confirmar" : "Valor pendiente de confirmación"}</span>}
+                <StatusBadge op={op} />{op.valuePending && <span className="mt-1.5 block text-[13px] text-warn">Valor a confirmar</span>}
               </li>
             ))}
           </ul>

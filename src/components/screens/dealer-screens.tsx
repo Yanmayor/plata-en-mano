@@ -6,7 +6,6 @@ import { useRef, useState, type ReactNode } from "react";
 import { findClientName } from "@/app/(plataforma)/actions";
 import { CuitSearch } from "@/components/operation/cuit-search";
 import { FundingSplit } from "@/components/operation/funding";
-import { OperationsList } from "@/components/operation/operations-list";
 import { QuoteFields, VehicleValueField } from "@/components/operation/quote-fields";
 import { PlateSearch } from "@/components/operation/plate-search";
 import { CarFields, EMPTY_VEHICLE, toVehicle, type VehicleDraft } from "@/components/operation/vehicle-fields";
@@ -26,19 +25,6 @@ import { isValidCuit, isValidPlate, normalizeCuit, normalizePlate } from "@/lib/
 import { cuit as showCuit, exactMoney, longDate, money, percent, plate as showPlate } from "@/lib/format";
 import { CLIENT_TYPES } from "@/lib/roles";
 import { operationsFor, vehicleName, type OperationView } from "@/lib/selectors";
-
-export function DealerOperationsScreen() {
-  const { data, me } = usePlatform();
-  const dealer = data.dealers.find((d) => d.id === me.dealerId);
-  return (
-    <>
-      <PageHeader title="Operaciones">
-        Los autos de {dealer?.name} que se están financiando.
-      </PageHeader>
-      <OperationsList operations={operationsFor(data, me)} />
-    </>
-  );
-}
 
 const total = (ops: OperationView[], currency: Currency) =>
   ops.filter((op) => op.currency === currency).reduce((sum, op) => sum + op.amount, 0);

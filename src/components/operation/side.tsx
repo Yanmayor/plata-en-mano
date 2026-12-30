@@ -56,7 +56,7 @@ export function VehicleCard({ op }: { op: OperationView }) {
   const [editing, setEditing] = useState(false);
   const editable =
     acceptsChanges(op) &&
-    // Lo que mandó la concesionaria se cambia desde el próximo paso o desde Mis pedidos.
+    // Lo que mandó la concesionaria se cambia desde el próximo paso o desde la lista.
     ((me.role === "concesionaria" && !sentByDealer(op)) || (me.role === "asesor" && op.advisorId === me.id));
   return (
     <Card title="El auto" action={editable && <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Editar</Button>}>

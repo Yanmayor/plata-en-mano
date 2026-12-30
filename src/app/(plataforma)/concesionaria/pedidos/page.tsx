@@ -1,11 +1,9 @@
-import type { Metadata } from "next";
-import { DealerRequestsScreen } from "@/components/screens/dealer-requests-screen";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Mis pedidos" };
-
-// Los datos viven en memoria del navegador: sin ellos el servidor solo pinta el marco.
+// Solo redirige: no hay nada para mostrar de antemano.
 export const instant = false;
 
+/** "Mis pedidos" ahora es parte de Operaciones. Queda por los enlaces ya compartidos. */
 export default function Page() {
-  return <DealerRequestsScreen />;
+  redirect("/concesionaria");
 }

@@ -28,12 +28,15 @@ export const acceptsChanges = (op: Pick<Operation, "status">) => ["en_revision",
 export const statusLabel = (op: Pick<Operation, "status" | "rejectionReason">): { label: string; tone: Tone | "idle" } =>
   isCancelled(op) ? { label: "Cancelada", tone: "idle" } : STATUS[op.status];
 
-export type RequestState = "pendiente" | "proceso" | "aprobado" | "rechazado" | "cancelado";
+/** Las etapas con las que la concesionaria filtra. Cada operación está en una sola. */
+export type RequestState = "pendiente" | "proceso" | "aprobado" | "prenda" | "liberada" | "rechazado" | "cancelado";
 
 export const REQUEST_STATES: Record<RequestState, { label: string; tone: Tone | "idle"; text: string }> = {
   pendiente: { label: "Pendiente", tone: "idle", text: "Todavía no lo tomó nadie. Lo podés editar." },
-  proceso: { label: "En proceso", tone: "warn", text: "Lo está evaluando un asesor. Si algo cambió, pedí el cambio." },
+  proceso: { label: "En proceso", tone: "warn", text: "Lo está evaluando un asesor." },
   aprobado: { label: "Aprobado", tone: "ok", text: "El crédito está aprobado." },
+  prenda: { label: "En prenda", tone: "warn", text: "Se está preparando la prenda." },
+  liberada: { label: "Liberada", tone: "ok", text: "El dinero ya se liberó. Podés entregar el auto." },
   rechazado: { label: "Rechazado", tone: "bad", text: "La solicitud no fue aprobada." },
   cancelado: { label: "Cancelado", tone: "idle", text: "Se canceló. Queda guardado con su historial." },
 };
@@ -41,8 +44,18 @@ export const REQUEST_STATES: Record<RequestState, { label: string; tone: Tone | 
 export function requestStateOf(op: State): RequestState {
   if (isCancelled(op)) return "cancelado";
   if (op.status === "rechazada") return "rechazado";
-  if (op.status !== "en_revision") return "aprobado";
+  if (op.status === "aprobada" || op.status === "liberada") return op.status === "aprobada" ? "aprobado" : "liberada";
+  if (op.status !== "en_revision") return "prenda";
   return isPending(op) ? "pendiente" : "proceso";
+}
+
+/** Qué puede hacer la concesionaria desde la lista. En las demás etapas solo sigue el estado. */
+export function requestActions(op: Sent & State, userId: string): { edit: "Editar" | "Pedir un cambio" | null; cancel: boolean } {
+  const state = sentByDealer(op) ? requestStateOf(op) : null;
+  return {
+    edit: state === "pendiente" ? "Editar" : state === "aprobado" ? "Pedir un cambio" : null,
+    cancel: state === "pendiente" && op.createdBy === userId,
+  };
 }
 
 /** Mientras se evalúa, la concesionaria ve lo mismo en todas las pantallas: Pendiente o En proceso. */
