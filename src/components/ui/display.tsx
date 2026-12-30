@@ -25,11 +25,12 @@ export function StatusBadge({ op, dealer }: { op: Operation; dealer?: boolean })
   return <Badge tone={tone}>{label}</Badge>;
 }
 
-export function Card({ title, action, children, className }: { title?: string; action?: ReactNode; children: ReactNode; className?: string }) {
+/** `compact`: menos aire, para formularios que tienen que entrar en una pantalla. */
+export function Card({ title, action, children, className, compact }: { title?: string; action?: ReactNode; children: ReactNode; className?: string; compact?: boolean }) {
   return (
-    <section className={cx("rounded-card border border-line bg-white p-5 shadow-card sm:p-7", className)}>
+    <section className={cx("rounded-card border border-line bg-white shadow-card", compact ? "p-4 sm:p-5" : "p-5 sm:p-7", className)}>
       {title && (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div className={cx("flex flex-wrap items-center justify-between gap-3", compact ? "mb-3" : "mb-5")}>
           <h2 className="text-xl tracking-tight">{title}</h2>
           {action}
         </div>
@@ -39,12 +40,12 @@ export function Card({ title, action, children, className }: { title?: string; a
   );
 }
 
-export function PageHeader({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+export function PageHeader({ title, children, action, compact }: { title: string; children?: ReactNode; action?: ReactNode; compact?: boolean }) {
   return (
-    <header className="mb-8 flex flex-wrap items-end justify-between gap-x-8 gap-y-5 sm:mb-10">
+    <header className={cx("flex flex-wrap items-end justify-between gap-x-8 gap-y-5", compact ? "mb-5 sm:-mt-5" : "mb-8 sm:mb-10")}>
       <div>
-        <h1 className="text-4xl leading-[1.05] tracking-[-0.04em] sm:text-5xl">{title}</h1>
-        {children && <p className="mt-3 max-w-[60ch] text-body sm:text-lg">{children}</p>}
+        <h1 className={cx("leading-[1.05] tracking-[-0.04em]", compact ? "text-3xl sm:text-4xl" : "text-4xl sm:text-5xl")}>{title}</h1>
+        {children && <p className={cx("max-w-[60ch] text-body", compact ? "mt-1.5" : "mt-3 sm:text-lg")}>{children}</p>}
       </div>
       {action}
     </header>

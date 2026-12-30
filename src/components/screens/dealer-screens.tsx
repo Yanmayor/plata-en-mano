@@ -1,8 +1,10 @@
 "use client";
 
+import { Check } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { findClientName } from "@/app/(plataforma)/actions";
 import { CuitSearch } from "@/components/operation/cuit-search";
 import { FundingSplit } from "@/components/operation/funding";
@@ -86,7 +88,7 @@ export function DealerPayoutsScreen() {
 /** Lo cargado no coincide con lo que figura. Avisa, pero no lo cambia solo. */
 function Mismatch({ children, action, onUse }: { children: ReactNode; action: string; onUse(): void }) {
   return (
-    <div className="mt-5 rounded-control bg-warn-soft px-4 py-3 text-[15px] text-warn">
+    <div className="mt-3 rounded-control bg-warn-soft px-4 py-2.5 text-[15px] text-warn">
       <p>{children}</p>
       <button type="button" className="mt-1.5 font-medium underline" onClick={onUse}>{action}</button>
     </div>
@@ -113,6 +115,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
   const [vehicle, setVehicle] = useState(EMPTY_VEHICLE);
   const [lookup, setLookup] = useState<Lookup>({ status: "nada" });
   const [editingCar, setEditingCar] = useState(false);
+  const [editingValue, setEditingValue] = useState(false);
   const lastSearch = useRef(0);
   const [person, setPerson] = useState<string | null>(null);
   const [nameSearch, setNameSearch] = useState<"nada" | "buscando" | "encontrado" | "desconocido" | "falla">("nada");
@@ -149,9 +152,9 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
   const wrongName = !!person && client.name.trim().length >= 3 && !sameName(client.name, person);
   const nameLocked = !!person && client.name === person && !editingName;
   const wrongVehicle = !!plated && !sameVehicle(vehicle, plated);
-  // En gris mientras sea lo que trajo la patente y nadie haya pedido editarlo.
-  const locked = searching || (!!plated && !wrongVehicle && !editingCar);
-  const valueLocked = locked && price !== null && draft.vehicleValue === price;
+  const carMatches = !!plated && !wrongVehicle;
+  // En gris mientras sea el de referencia y nadie haya pedido proponer otro.
+  const valueLocked = (searching || carMatches) && !editingValue && price !== null && draft.vehicleValue === price;
 
   // Lo que ya escribieron a mano no se pisa: solo se completa lo vacío o lo que se había completado solo.
   async function changePlate(plate: string) {
@@ -162,6 +165,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
     const oldPrice = filled ? null : price;
     setVehicle(next);
     setEditingCar(false);
+    setEditingValue(false);
     if (filled && price !== null) setDraft((d) => (d.vehicleValue === price ? { ...d, vehicleValue: null } : d));
 
     const search = ++lastSearch.current;
@@ -187,9 +191,15 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
     const nextPrice = referenceOf(next, plated);
     if (nextPrice !== price && (draft.vehicleValue === null || draft.vehicleValue === price)) setDraft({ ...draft, vehicleValue: nextPrice });
   }
-  function editCar(from: HTMLElement, field: "brand" | "vehicleValue") {
-    setEditingCar(true);
-    from.closest("form")?.querySelector<HTMLInputElement>(`input[name="${field}"]`)?.focus();
+  function editCar(from: HTMLElement) {
+    const form = from.closest("form");
+    // Las cajas recién aparecen al pintar.
+    flushSync(() => setEditingCar(true));
+    form?.querySelector<HTMLInputElement>('input[name="brand"]')?.focus();
+  }
+  function editValue(from: HTMLElement) {
+    setEditingValue(true);
+    from.closest("form")?.querySelector<HTMLInputElement>('input[name="vehicleValue"]')?.focus();
   }
   function editName(from: HTMLElement) {
     setEditingName(true);
@@ -234,7 +244,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
 
   return (
     <>
-      <PageHeader title="Nuevo pedido">Cargá el auto y los datos de tu cliente y cotizá al instante.</PageHeader>
+      <PageHeader compact title="Nuevo pedido">Cargá el auto y los datos de tu cliente y cotizá al instante.</PageHeader>
       <form
         noValidate
         onSubmit={(event) => {
@@ -245,15 +255,15 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
           const name = event.target instanceof HTMLInputElement ? event.target.name : "";
           if (name in request && !touched.includes(name)) setTouched([...touched, name]);
         }}
-        className="grid items-start gap-6 lg:grid-cols-[1fr_400px]"
+        className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,27rem)]"
       >
-        <div className="space-y-6">
-          <Card title="Auto">
+        <div className="space-y-4">
+          <Card compact title="Auto">
             <PlateSearch value={vehicle.plate} onValue={changePlate} error={shown.plate} searching={searching} />
             <div aria-live="polite">
-              {searching && <p className="mt-5 text-[15px] text-body">Buscando la patente…</p>}
+              {searching && <p className="mt-3 text-[15px] text-body">Buscando la patente…</p>}
               {(lookup.status === "desconocida" || lookup.status === "falla") && (
-                <p className="mt-5 rounded-control bg-warn-soft px-4 py-3 text-[15px] text-warn">
+                <p className="mt-3 rounded-control bg-warn-soft px-4 py-2.5 text-[15px] text-warn">
                   {lookup.status === "desconocida" ? "No encontramos esta patente, cargá los datos a mano." : "No pudimos buscar la patente. Cargá los datos a mano."}
                 </p>
               )}
@@ -268,18 +278,20 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                   Esa patente figura como <strong className="font-medium">{plated.brand} {plated.model} {plated.year}</strong> y no coincide con lo que cargaste.
                 </Mismatch>
               ) : (
-                <p className="mt-5 rounded-control bg-ok-soft px-4 py-3 text-[15px] text-ok">La patente coincide: <strong className="font-medium">{plated.brand} {plated.model} {plated.year}</strong></p>
+                !editingCar && (
+                  <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-ok-soft px-4 py-2.5 text-[15px] text-ok">
+                    <strong className="flex items-center gap-1.5 font-medium">{plated.brand} {plated.model} {plated.year} <Check className="size-4.5" aria-label="coincide con la patente" /></strong>
+                    <button type="button" className="text-[13px] font-medium text-brand hover:underline" onClick={(e) => editCar(e.currentTarget)}>¿No coincide? editar</button>
+                  </p>
+                )
               ))}
             </div>
-            <div className="mt-6 grid gap-5 sm:grid-cols-3">
-              <CarFields value={vehicle} onValue={changeVehicle} errors={shown} locked={locked} />
-            </div>
-            {locked && !searching && (
-              <button type="button" className="mt-2.5 text-[13px] font-medium text-brand hover:underline" onClick={(e) => editCar(e.currentTarget, "brand")}>
-                ¿No coincide? editar
-              </button>
+            {!(carMatches && !editingCar) && (
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                <CarFields value={vehicle} onValue={changeVehicle} errors={shown} locked={searching} />
+              </div>
             )}
-            <div className="mt-6">
+            <div className="mt-4">
               <VehicleValueField
                 label="Valor del vehículo"
                 value={current}
@@ -290,7 +302,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                   valueLocked ? (
                       <>
                         Es el valor de referencia de la patente.{" "}
-                        <button type="button" className="font-medium text-brand hover:underline" onClick={(e) => editCar(e.currentTarget, "vehicleValue")}>Proponer otro valor</button>
+                        <button type="button" className="font-medium text-brand hover:underline" onClick={(e) => editValue(e.currentTarget)}>Proponer otro valor</button>
                       </>
                     ) : (
                       valueToConfirm && <p className="rounded-control bg-warn-soft px-4 py-3 text-[15px] text-warn">Este valor queda pendiente de confirmación de Plata en Mano.</p>
@@ -300,17 +312,17 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
             </div>
             <div aria-live="polite">
               {price !== null && draft.vehicleValue !== price && (
-                <p className="mt-4 rounded-control bg-brand-soft px-4 py-3 text-[15px]">
+                <p className="mt-3 rounded-control bg-brand-soft px-4 py-2.5 text-[15px]">
                   Valor de referencia: <strong className="font-medium">{money(price, currency)}</strong>.{" "}
-                  <button type="button" className="font-medium text-brand hover:underline" onClick={() => setDraft({ ...draft, vehicleValue: price })}>Usar este valor</button>
+                  <button type="button" className="font-medium text-brand hover:underline" onClick={() => { setEditingValue(false); setDraft({ ...draft, vehicleValue: price }); }}>Usar este valor</button>
                 </p>
               )}
               {price === null && vehicleDone && !searching && !draft.vehicleValue && (
-                <p className="mt-4 text-[15px] text-body">No tenemos un valor de referencia para este auto. Cargalo vos.</p>
+                <p className="mt-3 text-[15px] text-body">No tenemos un valor de referencia para este auto. Cargalo vos.</p>
               )}
             </div>
           </Card>
-          <Card title="Cliente">
+          <Card compact title="Cliente">
             <CuitSearch value={client.cuit} onValue={changeCuit} error={shown.cuit} searching={nameSearch === "buscando"} />
             <div aria-live="polite">
               {person && wrongName ? (
@@ -318,10 +330,10 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                   Ese CUIT figura a nombre de <strong className="font-medium">{person}</strong> y no coincide con el nombre que escribiste.
                 </Mismatch>
               ) : person ? (
-                <p className="mt-5 rounded-control bg-ok-soft px-4 py-3 text-[15px] text-ok">Cliente: <strong className="font-medium">{person}</strong></p>
+                <p className="mt-3 rounded-control bg-ok-soft px-4 py-2.5 text-[15px] text-ok">Cliente: <strong className="font-medium">{person}</strong></p>
               ) : (
                 nameSearch !== "nada" && (
-                  <p className="mt-5 text-[15px] text-body">
+                  <p className="mt-3 text-[15px] text-body">
                     {nameSearch === "buscando"
                       ? "Buscando el nombre…"
                       : nameSearch === "falla"
@@ -331,17 +343,17 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                 )
               )}
             </div>
-            <div className="mt-6">
+            <div className="mt-4">
               <Field label="Nombre completo" error={shown.name}>
                 <Input name="name" readOnly={nameLocked} aria-readonly={nameLocked} aria-invalid={!!shown.name} value={client.name} onChange={(e) => setClient({ ...client, name: e.target.value })} />
               </Field>
               {nameLocked && (
-                <button type="button" className="mt-2.5 text-[13px] font-medium text-brand hover:underline" onClick={(e) => editName(e.currentTarget)}>
+                <button type="button" className="mt-1.5 text-[13px] font-medium text-brand hover:underline" onClick={(e) => editName(e.currentTarget)}>
                   ¿No coincide? editar
                 </button>
               )}
             </div>
-            <div className="mt-6 grid gap-5 sm:grid-cols-2">
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <Field label="Email" error={shown.email}>
                 <Input name="email" aria-invalid={!!shown.email} type="email" value={client.email} onChange={(e) => setClient({ ...client, email: e.target.value })} />
               </Field>
@@ -350,33 +362,35 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
               </Field>
             </div>
           </Card>
-          <Card title="Crédito"><QuoteFields value={current} onValue={setDraft} errors={shown} valueElsewhere companies={false} /></Card>
         </div>
-        <Card title="Cómo se paga el auto" className="lg:sticky lg:top-24">
-          <div aria-live="polite">
-            {ready ? (
-              <>
-                <p className="text-body">Tu cliente paga {current.term === 1 ? "1 cuota de" : `${current.term} cuotas de`}</p>
-                <p className="tnum mt-1 mb-6 text-5xl font-medium tracking-[-0.04em]">{exactMoney(result.installment, currency)}</p>
-                <FundingSplit large value={current.vehicleValue!} amount={current.amount!} currency={currency} />
-                {result.openingFee + result.installmentFee > 0 && <p className="mt-2 text-sm text-body">La cuota ya incluye los gastos.</p>}
-                {result.status === "evaluacion" && (
-                  <p className="mt-4 rounded-control bg-warn-soft px-4 py-3 text-sm text-warn">
-                    Supera el {percent(settings.autoLtv)} del valor del auto. Lo tiene que evaluar un asesor y puede aprobar un monto menor.
-                  </p>
-                )}
-              </>
-            ) : result.status === "excede" ? (
-              <p className="rounded-control bg-bad-soft px-4 py-3 text-bad">Para este auto financiamos hasta {money(result.maxAmount, currency)}.</p>
-            ) : (
-              <p className="text-body">Completá el valor del auto y el monto a financiar para ver el anticipo y la cuota.</p>
+        <div className="space-y-4">
+          <Card compact title="Crédito"><QuoteFields compact value={current} onValue={setDraft} errors={shown} companies={false} /></Card>
+          <Card compact title="Cómo se paga el auto">
+            <div aria-live="polite">
+              {ready ? (
+                <>
+                  <p className="text-body">Tu cliente paga {current.term === 1 ? "1 cuota de" : `${current.term} cuotas de`}</p>
+                  <p className="tnum mt-1 mb-6 text-5xl font-medium tracking-[-0.04em]">{exactMoney(result.installment, currency)}</p>
+                  <FundingSplit large value={current.vehicleValue!} amount={current.amount!} currency={currency} />
+                  {result.openingFee + result.installmentFee > 0 && <p className="mt-2 text-sm text-body">La cuota ya incluye los gastos.</p>}
+                  {result.status === "evaluacion" && (
+                    <p className="mt-4 rounded-control bg-warn-soft px-4 py-3 text-sm text-warn">
+                      Supera el {percent(settings.autoLtv)} del valor del auto. Lo tiene que evaluar un asesor y puede aprobar un monto menor.
+                    </p>
+                  )}
+                </>
+              ) : result.status === "excede" ? (
+                <p className="rounded-control bg-bad-soft px-4 py-3 text-bad">Para este auto financiamos hasta {money(result.maxAmount, currency)}.</p>
+              ) : (
+                <p className="text-body">Completá el valor del auto y el monto a financiar para ver el anticipo y la cuota.</p>
+              )}
+            </div>
+            <Button type="submit" size="lg" className="mt-5 w-full">Revisar y enviar</Button>
+            {attempted && pending > 0 && (
+              <p role="alert" className="mt-3 text-[15px] text-bad">{pending === 1 ? "Falta corregir 1 dato." : `Faltan corregir ${pending} datos.`}</p>
             )}
-          </div>
-          <Button type="submit" size="lg" className="mt-7 w-full">Revisar y enviar</Button>
-          {attempted && pending > 0 && (
-            <p role="alert" className="mt-3 text-[15px] text-bad">{pending === 1 ? "Falta corregir 1 dato." : `Faltan corregir ${pending} datos.`} Están marcados en rojo.</p>
-          )}
-        </Card>
+          </Card>
+        </div>
       </form>
       {reviewing && (
         <Dialog wide title="¿Está todo bien?" onClose={() => setReviewing(false)}>

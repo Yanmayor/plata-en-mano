@@ -84,6 +84,7 @@ export function Chips<T extends string | number>({
   onValue,
   hideLabel,
   size = "md",
+  after,
 }: {
   label: string;
   options: { value: T; label: string }[];
@@ -91,6 +92,8 @@ export function Chips<T extends string | number>({
   onValue(value: T): void;
   hideLabel?: boolean;
   size?: "sm" | "md";
+  /** Va en la misma fila, después de las opciones. */
+  after?: ReactNode;
 }) {
   const name = useId();
   return (
@@ -116,6 +119,7 @@ export function Chips<T extends string | number>({
             </span>
           </label>
         ))}
+        {after}
       </div>
     </fieldset>
   );
