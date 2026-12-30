@@ -1,42 +1,32 @@
 import { normalizeCuit } from "../domain/validation";
 
-export interface RolConfig {
-  url: string;
-  key: string;
-  /** Encabezado donde viaja la clave. Con "Authorization" se manda como Bearer. */
-  header: string;
-}
+/** "Obtener listado de personas" en la guía de ROL: https://informe.riesgoonline.com/api/?version=2 */
+const SEARCH_URL = "https://informe.riesgoonline.com/api/informes";
 
-type Found = { persona?: { nombre?: unknown; cuit?: unknown } };
+type Person = { cuit?: unknown; nombre?: unknown } | null;
 
-/** Saca `persona.nombre` de la respuesta, venga sola o en una lista. Descarta a quien tenga otro CUIT. */
+/** De la búsqueda se usa solo el nombre: también trae domicilio y nacimiento, que no hacen falta. */
 export function nameFromSearch(body: unknown, cuit: string): string | null {
-  const inner = body && typeof body === "object" && "data" in body ? body.data : body;
-  const people = (Array.isArray(inner) ? inner : [inner]) as (Found | null | undefined)[];
-  const match = people.find((item) => {
-    const person = item?.persona;
-    if (typeof person?.nombre !== "string" || !person.nombre.trim()) return false;
-    return person.cuit === undefined || person.cuit === null || normalizeCuit(String(person.cuit)) === cuit;
-  });
-  return match ? String(match.persona!.nombre).trim() : null;
+  const people = body && typeof body === "object" && "resultado" in body ? body.resultado : null;
+  // Un error no es lo mismo que "no figura".
+  if (!Array.isArray(people)) throw new Error("ROL respondió algo inesperado");
+  const match = (people as Person[]).find((person) => normalizeCuit(String(person?.cuit ?? "")) === cuit);
+  return typeof match?.nombre === "string" ? match.nombre.trim() || null : null;
 }
 
 /**
  * Nombre de un CUIT con la BÚSQUEDA de ROL, que es gratis. null: no figura. Si falla, lanza un error.
  * Acá nunca se pide un informe: `/informes/solicitar` se cobra y es solo para la evaluación.
  */
-export async function searchRol(cuit: string, { url, key, header }: RolConfig, request: typeof fetch = fetch): Promise<string | null> {
-  const target = new URL("/api/informes", url);
-  target.searchParams.set("buscar", cuit);
-  const response = await request(target, {
+export async function searchRol(cuit: string, key: string, request: typeof fetch = fetch): Promise<string | null> {
+  const response = await request(`${SEARCH_URL}?${new URLSearchParams({ buscar: cuit })}`, {
     method: "GET",
-    headers: { accept: "application/json", [header]: header.toLowerCase() === "authorization" ? `Bearer ${key}` : key },
+    headers: { accept: "application/json", authorization: `Bearer ${key}` },
     cache: "no-store",
     // La clave no viaja a otra dirección.
     redirect: "error",
     signal: AbortSignal.timeout(6_000),
   });
-  if (response.status === 404) return null;
   // Sin el CUIT ni la respuesta: son datos personales y esto queda en los registros.
   if (!response.ok) throw new Error(`ROL respondió ${response.status}`);
   return nameFromSearch(await response.json(), cuit);
