@@ -7,6 +7,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { findClientName } from "@/app/(plataforma)/actions";
 import { CuitSearch } from "@/components/operation/cuit-search";
+import { FormSection } from "@/components/operation/form-section";
 import { FundingSplit } from "@/components/operation/funding";
 import { QuoteFields, VehicleValueField } from "@/components/operation/quote-fields";
 import { PlateSearch } from "@/components/operation/plate-search";
@@ -136,6 +137,9 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
   const [touched, setTouched] = useState<string[]>([]);
   const [attempted, setAttempted] = useState(false);
   const [reviewing, setReviewing] = useState(false);
+  // La sección en la que se está trabajando. Las demás se cierran si están completas.
+  const [active, setActive] = useState<string | null>("auto");
+  const clicking = useRef(false);
   const { settings } = data;
   const currency = settings.currencies.includes(draft.currency) ? draft.currency : settings.currencies[0];
   const term = draft.term !== null && settings.terms.includes(draft.term) ? draft.term : null;
@@ -165,6 +169,30 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
   const carMatches = !!plated && !wrongVehicle;
   // En gris mientras sea el de referencia y nadie haya pedido proponer otro.
   const valueLocked = (searching || carMatches) && !editingValue && price !== null && draft.vehicleValue === price;
+
+  // Con un dato mal, o que no coincide con lo que figura, la sección no está completa.
+  const carDone = !searching && !wrongVehicle && !errors.plate && !errors.brand && !errors.model && !errors.year && !errors.vehicleValue;
+  const clientDone = nameSearch !== "buscando" && !wrongName && !errors.cuit && !errors.name && !errors.email && !errors.phone;
+
+  function workOn(target: EventTarget) {
+    const section = target instanceof Element ? target.closest<HTMLElement>("[data-section]")?.dataset.section : null;
+    if (section) setActive(section);
+  }
+  function reopen(from: HTMLElement, section: "auto" | "cliente") {
+    const form = from.closest("form");
+    flushSync(() => {
+      setActive(section);
+      if (section === "auto") setEditingCar(true);
+      else setEditingName(true);
+    });
+    form?.querySelector<HTMLInputElement>(`input[name="${section === "auto" ? "plate" : "cuit"}"]`)?.focus();
+  }
+  /** Cierra la sección y pasa a lo siguiente que falte. */
+  function finish(from: HTMLElement) {
+    const form = from.closest("form");
+    flushSync(() => setActive(null));
+    (form?.querySelector<HTMLInputElement>('input[name="cuit"]') ?? form?.querySelector<HTMLInputElement>('input[name="amount"]'))?.focus();
+  }
 
   // Lo que ya escribieron a mano no se pisa: solo se completa lo vacío o lo que se había completado solo.
   async function changePlate(plate: string) {
@@ -266,10 +294,29 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
           const name = event.target instanceof HTMLInputElement ? event.target.name : "";
           if (name in request && !touched.includes(name)) setTouched([...touched, name]);
         }}
+        // Al hacer clic se espera a que termine: si la sección de arriba se cierra antes, el clic cae en otro lado.
+        onMouseDown={() => { clicking.current = true; }}
+        onKeyDown={() => { clicking.current = false; }}
+        onClickCapture={(event) => {
+          clicking.current = false;
+          workOn(event.target);
+        }}
+        onFocus={(event) => {
+          if (!clicking.current) workOn(event.target);
+        }}
         className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,27rem)]"
       >
         <div className="space-y-4">
-          <Card compact title="Auto">
+          <FormSection
+            name="auto"
+            title="Auto"
+            summary={`${vehicle.brand.trim()} ${vehicle.model.trim()} ${vehicle.year} · ${money(draft.vehicleValue ?? 0, currency)}`}
+            note={valueToConfirm && "Valor pendiente de confirmación"}
+            done={carDone}
+            open={active === "auto"}
+            onEdit={(from) => reopen(from, "auto")}
+            onDone={finish}
+          >
             <PlateSearch value={vehicle.plate} onValue={changePlate} error={shown.plate} searching={searching} />
             <div aria-live="polite">
               {searching && <p className="mt-3 text-[15px] text-body">Buscando la patente…</p>}
@@ -327,8 +374,16 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                 <p className="mt-3 text-[15px] text-body">No tenemos un valor de referencia para este auto. Cargalo vos.</p>
               )}
             </div>
-          </Card>
-          <Card compact title="Cliente">
+          </FormSection>
+          <FormSection
+            name="cliente"
+            title="Cliente"
+            summary={`${client.name.trim()} · ${showCuit(normalizeCuit(client.cuit))}`}
+            done={clientDone}
+            open={active === "cliente"}
+            onEdit={(from) => reopen(from, "cliente")}
+            onDone={finish}
+          >
             <CuitSearch value={client.cuit} onValue={changeCuit} error={shown.cuit} searching={nameSearch === "buscando"} />
             <div aria-live="polite">
               {person && wrongName ? (
@@ -364,9 +419,9 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                 <Input name="phone" aria-invalid={!!shown.phone} type="tel" value={client.phone} onChange={(e) => setClient({ ...client, phone: e.target.value })} />
               </Field>
             </div>
-          </Card>
+          </FormSection>
         </div>
-        <div className="space-y-4">
+        <div data-section="credito" className="space-y-4">
           <Card compact title="Crédito"><QuoteFields compact value={current} onValue={setDraft} errors={shown} companies={false} /></Card>
           <Card compact title="Cómo se paga el auto">
             <div aria-live="polite">
