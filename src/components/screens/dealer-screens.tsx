@@ -32,7 +32,7 @@ export function DealerOperationsScreen() {
   const dealer = data.dealers.find((d) => d.id === me.dealerId);
   return (
     <>
-      <PageHeader title="Operaciones" action={<ButtonLink href="/concesionaria/nueva">Nueva solicitud</ButtonLink>}>
+      <PageHeader title="Operaciones">
         Los autos de {dealer?.name} que se están financiando.
       </PageHeader>
       <OperationsList operations={operationsFor(data, me)} />
@@ -73,7 +73,7 @@ export function DealerPayoutsScreen() {
     <>
       <PageHeader title="Cobros">Cuándo y cuánto te paga Plata en Mano por cada auto. Las fechas son estimadas hasta que se libera el dinero.</PageHeader>
       {upcoming.length + received.length === 0 ? (
-        <Empty title="Todavía no hay cobros" action={<ButtonLink href="/concesionaria/nueva">Nueva solicitud</ButtonLink>}>
+        <Empty title="Todavía no hay cobros" action={<ButtonLink href="/concesionaria/nueva">Nuevo pedido</ButtonLink>}>
           Cuando se apruebe un crédito, vas a ver acá la fecha estimada de pago.
         </Empty>
       ) : (
@@ -248,7 +248,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
 
   return (
     <>
-      <PageHeader title="Nueva solicitud">Cargá el auto y los datos de tu cliente y cotizá al instante.</PageHeader>
+      <PageHeader title="Nuevo pedido">Cargá el auto y los datos de tu cliente y cotizá al instante.</PageHeader>
       <form
         noValidate
         onSubmit={(event) => {

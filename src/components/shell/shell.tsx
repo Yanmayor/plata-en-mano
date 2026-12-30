@@ -1,5 +1,6 @@
 "use client";
 
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
@@ -41,6 +42,13 @@ export function Shell({ children }: { children: ReactNode }) {
     </nav>
   );
 
+  const action = (className: string) =>
+    role.action && (
+      <ButtonLink href={role.action.href} size="sm" aria-current={pathname === role.action.href ? "page" : undefined} className={className}>
+        <Plus aria-hidden /> {role.action.label}
+      </ButtonLink>
+    );
+
   return (
     <>
       <header className="sticky top-0 z-30 border-b border-line bg-white">
@@ -49,9 +57,16 @@ export function Shell({ children }: { children: ReactNode }) {
             <Logo className="h-9 w-auto" />
           </Link>
           {nav("hidden items-center gap-1 lg:flex")}
-          <UserMenu />
+          <div className="flex shrink-0 items-center gap-3">
+            {action("max-lg:hidden lg:h-11")}
+            <UserMenu />
+          </div>
         </div>
-        {nav("flex gap-1 overflow-x-auto [scrollbar-width:none] px-4 pb-3 sm:px-8 lg:hidden")}
+        {/* En pantallas chicas las pestañas se deslizan y el botón queda fijo al lado. */}
+        <div className="flex items-center gap-3 px-4 pb-3 sm:px-8 lg:hidden">
+          {nav("flex min-w-0 flex-1 gap-1 overflow-x-auto [scrollbar-width:none]")}
+          {action("shrink-0")}
+        </div>
       </header>
       <main className="mx-auto max-w-[1240px] px-4 py-8 sm:px-8 sm:py-12">
         {other ? (

@@ -1,6 +1,6 @@
 import type { ClientType, Role } from "./domain/types";
 
-export const ROLES: Record<Role, { label: string; home: string; nav: { href: string; label: string }[] }> = {
+export const ROLES: Record<Role, { label: string; home: string; nav: { href: string; label: string }[]; /** Acción principal: un botón siempre a la vista, no una pestaña. */ action?: { href: string; label: string } }> = {
   cliente: {
     label: "Cliente",
     home: "/cliente",
@@ -12,10 +12,10 @@ export const ROLES: Record<Role, { label: string; home: string; nav: { href: str
   concesionaria: {
     label: "Concesionaria",
     home: "/concesionaria",
+    action: { href: "/concesionaria/nueva", label: "Nuevo pedido" },
     nav: [
       { href: "/concesionaria", label: "Operaciones" },
       { href: "/concesionaria/cobros", label: "Cobros" },
-      { href: "/concesionaria/nueva", label: "Nueva solicitud" },
       { href: "/concesionaria/pedidos", label: "Mis pedidos" },
       { href: "/concesionaria/prendas", label: "Prendas" },
       { href: "/concesionaria/vista-nueva", label: "Vista nueva" },

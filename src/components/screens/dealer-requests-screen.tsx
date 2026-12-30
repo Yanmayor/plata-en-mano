@@ -24,11 +24,11 @@ export function DealerRequestsScreen() {
   const rows = requests.filter((op) => filter === "todos" || requestStateOf(op) === filter);
   return (
     <>
-      <PageHeader title="Mis pedidos" action={<ButtonLink href="/concesionaria/nueva">Nueva solicitud</ButtonLink>}>
+      <PageHeader title="Mis pedidos">
         Las solicitudes que mandaste y en qué quedó cada una.
       </PageHeader>
       {requests.length === 0 ? (
-        <Empty title="Todavía no mandaste pedidos" action={<ButtonLink href="/concesionaria/nueva">Nueva solicitud</ButtonLink>}>
+        <Empty title="Todavía no mandaste pedidos" action={<ButtonLink href="/concesionaria/nueva">Nuevo pedido</ButtonLink>}>
           Cuando mandes una solicitud, vas a seguir su estado desde acá.
         </Empty>
       ) : (

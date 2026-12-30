@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { DealerRequestScreen } from "@/components/screens/dealer-screens";
 
-export const metadata: Metadata = { title: "Nueva solicitud" };
+export const metadata: Metadata = { title: "Nuevo pedido" };
 
 // Los datos viven en memoria del navegador: sin ellos el servidor solo pinta el marco.
 export const instant = false;
