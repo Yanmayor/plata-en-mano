@@ -6,7 +6,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { findClientName } from "@/app/(plataforma)/actions";
 import { FundingSplit } from "@/components/operation/funding";
 import { OperationsList } from "@/components/operation/operations-list";
-import { QuoteFields } from "@/components/operation/quote-fields";
+import { QuoteFields, VehicleValueField } from "@/components/operation/quote-fields";
 import { PlateSearch } from "@/components/operation/plate-search";
 import { CarFields, EMPTY_VEHICLE, toVehicle, type VehicleDraft } from "@/components/operation/vehicle-fields";
 import { usePlatform, type QuoteDraft } from "@/components/platform-provider";
@@ -285,46 +285,43 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                 ¿No coincide? editar
               </button>
             )}
+            <div className="mt-6">
+              <VehicleValueField
+                value={current}
+                onValue={setDraft}
+                error={shown.vehicleValue}
+                locked={valueLocked}
+                note={
+                  valueLocked ? (
+                      <>
+                        Es el valor de referencia de la patente.{" "}
+                        <button type="button" className="font-medium text-brand hover:underline" onClick={(e) => editCar(e.currentTarget, "vehicleValue")}>Proponer otro valor</button>
+                      </>
+                    ) : (
+                      valueToConfirm && <p className="rounded-control bg-warn-soft px-4 py-3 text-[15px] text-warn">Este valor queda pendiente de confirmación de Plata en Mano.</p>
+                    )
+                }
+              />
+            </div>
             <div aria-live="polite">
-              {price !== null ? (
-                <p className="mt-5 rounded-control bg-brand-soft px-4 py-3 text-[15px]">
+              {price !== null && draft.vehicleValue !== price && (
+                <p className="mt-4 rounded-control bg-brand-soft px-4 py-3 text-[15px]">
                   Valor de referencia: <strong className="font-medium">{money(price, currency)}</strong>.{" "}
-                  {draft.vehicleValue === price ? (
-                    locked ? "Ya lo completamos abajo." : "Ya lo completamos abajo y lo podés cambiar."
-                  ) : (
-                    <button type="button" className="font-medium text-brand hover:underline" onClick={() => setDraft({ ...draft, vehicleValue: price })}>Usar este valor</button>
-                  )}
+                  <button type="button" className="font-medium text-brand hover:underline" onClick={() => setDraft({ ...draft, vehicleValue: price })}>Usar este valor</button>
                 </p>
-              ) : (
-                vehicleDone && !searching && <p className="mt-5 text-[15px] text-body">No tenemos un valor de referencia para este auto. Cargalo abajo.</p>
+              )}
+              {price === null && vehicleDone && !searching && !draft.vehicleValue && (
+                <p className="mt-4 text-[15px] text-body">No tenemos un valor de referencia para este auto. Cargalo vos.</p>
               )}
             </div>
           </Card>
-          <Card title="La financiación">
-            <QuoteFields
-              value={current}
-              onValue={setDraft}
-              errors={shown}
-              valueLocked={valueLocked}
-              valueNote={
-                valueLocked ? (
-                  <>
-                    Es el valor de referencia de la patente.{" "}
-                    <button type="button" className="font-medium text-brand hover:underline" onClick={(e) => editCar(e.currentTarget, "vehicleValue")}>Proponer otro valor</button>
-                  </>
-                ) : (
-                  valueToConfirm && <p className="rounded-control bg-warn-soft px-4 py-3 text-[15px] text-warn">Este valor queda pendiente de confirmación de Plata en Mano.</p>
-                )
-              }
-            />
-          </Card>
-          <Card title="Tu cliente">
+          <Card title="El cliente">
             <div className="grid gap-5 sm:grid-cols-2">
-              <Field label="Nombre completo o razón social" error={shown.name}>
-                <Input name="name" aria-invalid={!!shown.name} value={client.name} onChange={(e) => setClient({ ...client, name: e.target.value })} />
-              </Field>
               <Field label="CUIT o CUIL" error={shown.cuit}>
                 <Input name="cuit" aria-invalid={!!shown.cuit} inputMode="numeric" value={client.cuit} onChange={(e) => changeCuit(e.target.value)} placeholder="20-12345678-9" />
+              </Field>
+              <Field label="Nombre completo o razón social" error={shown.name}>
+                <Input name="name" aria-invalid={!!shown.name} value={client.name} onChange={(e) => setClient({ ...client, name: e.target.value })} />
               </Field>
               <Field label="Email" error={shown.email}>
                 <Input name="email" aria-invalid={!!shown.email} type="email" value={client.email} onChange={(e) => setClient({ ...client, email: e.target.value })} />
@@ -353,6 +350,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
               )}
             </div>
           </Card>
+          <Card title="El crédito"><QuoteFields value={current} onValue={setDraft} errors={shown} valueElsewhere /></Card>
         </div>
         <Card title="Cómo se paga el auto" className="lg:sticky lg:top-24">
           <div aria-live="polite">
