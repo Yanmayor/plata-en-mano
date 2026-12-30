@@ -40,7 +40,7 @@ export function Contacts({ op }: { op: OperationView }) {
   return (
     <Card title="Contacto">
       <div className="divide-y divide-line">
-        {me.role !== "asesor" &&
+        {me.role !== "asesor" && op.advisorId !== me.id &&
           (op.advisor ? (
             <Contact role={me.role === "admin" ? "Asesor" : "Tu asesor"} name={op.advisor.name} phone={op.advisor.phone} email={op.advisor.email} op={op} />
           ) : (
@@ -59,7 +59,7 @@ export function VehicleCard({ op }: { op: OperationView }) {
   const editable =
     acceptsChanges(op) &&
     // Lo que mandó la concesionaria se cambia desde el próximo paso o desde la lista.
-    ((me.role === "concesionaria" && !sentByDealer(op)) || (me.role === "asesor" && op.advisorId === me.id));
+    ((me.role === "concesionaria" && !sentByDealer(op)) || op.advisorId === me.id);
   return (
     <Card title="El auto" action={editable && <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Editar</Button>}>
       <Facts items={[["Marca", op.vehicle.brand], ["Modelo", op.vehicle.model], ["Año", op.vehicle.year], ["Patente", plate(op.vehicle.plate)], ["Valor", money(op.vehicleValue, op.currency)]]} />

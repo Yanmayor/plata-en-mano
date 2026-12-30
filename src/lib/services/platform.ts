@@ -5,7 +5,7 @@ import { professionMessage } from "../domain/profession";
 import { sameName } from "../domain/request-check";
 import { chargesOf, quote, repriced, tableFor } from "../domain/credit";
 import { argentinaDay } from "../domain/dates";
-import { acceptsChanges, CANCELLED_BY, CHANGE_REQUESTED, isCancelled, isPending, sentByDealer, type RequestEdit } from "../domain/dealer-request";
+import { acceptsChanges, CANCELLED_BY, CHANGE_REQUESTED, isCancelled, isAvailable, isPending, sentByDealer, takenBy, type RequestEdit } from "../domain/dealer-request";
 import { DOCUMENTS, documentKindsFor, isOpen, previousStage, STATUS } from "../domain/pipeline";
 import type {
   ClientType,
@@ -114,9 +114,17 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
     return op;
   }
 
-  /** Asesor activo que tiene asignada la operación. */
+  /** Mientras alguien la tiene tomada, nadie más del equipo la toca. */
+  async function ensureNotTaken(op: Operation, actor: User) {
+    const holder = takenBy(op);
+    if (!holder || holder === actor.id) return;
+    throw new RuleError(`La tiene tomada ${(await ds.users.get(holder))?.name ?? "otra persona"}.`);
+  }
+
+  /** Asesor o admin activo que tiene tomada la operación. */
   async function assigned(actorId: string, operationId: string) {
-    const [actor, op] = await Promise.all([actorOf(actorId, "asesor"), operationOf(operationId)]);
+    const [actor, op] = await Promise.all([actorOf(actorId, "asesor", "admin"), operationOf(operationId)]);
+    await ensureNotTaken(op, actor);
     ensure(op.advisorId === actor.id, "Primero tomá la operación para poder gestionarla.");
     return { actor, op };
   }
@@ -224,7 +232,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
   }
 
   async function documentOf(actorId: string, documentId: string) {
-    const actor = await actorOf(actorId, "cliente", "asesor");
+    const actor = await actorOf(actorId, "cliente", "asesor", "admin");
     const doc = await ds.documents.get(documentId);
     ensure(doc, "El documento ya no existe.");
     const op = await operationOf(doc.operationId);
@@ -357,14 +365,15 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
     },
 
     async updateVehicle(actorId: string, id: string, input: { vehicle: Vehicle; vehicleValue: number }) {
-      const actor = await actorOf(actorId, "concesionaria", "asesor");
+      const actor = await actorOf(actorId, "concesionaria", "asesor", "admin");
       const op = await operationOf(id);
+      const staff = actor.role !== "concesionaria";
       ensure(
-        actor.role === "asesor" ? op.advisorId === actor.id : op.dealerId === actor.dealerId,
+        staff ? op.advisorId === actor.id : op.dealerId === actor.dealerId,
         "No tenés acceso a esta operación.",
       );
       ensure(
-        actor.role === "asesor" || !sentByDealer(op) || isPending(op),
+        staff || !sentByDealer(op) || isPending(op),
         "Ya la está trabajando un asesor. Pedí el cambio desde la operación.",
       );
       ensure(acceptsChanges(op), "La prenda ya está en trámite: el auto no se puede cambiar.");
@@ -426,6 +435,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       const actor = await actorOf(actorId, "cliente", "concesionaria", "admin");
       const op = await operationOf(id);
       if (actor.role === "admin") {
+        await ensureNotTaken(op, actor);
         ensure(op.status !== "liberada", "No se puede eliminar un crédito con el dinero liberado.");
       } else {
         ensure(actor.role === "cliente" ? op.clientId === actor.id : op.createdBy === actor.id, "Solo puede cancelarla quien la pidió.");
@@ -443,13 +453,23 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
     /* ---------- Asesor ---------- */
 
     async takeOperation(actorId: string, id: string) {
-      const actor = await actorOf(actorId, "asesor");
+      const actor = await actorOf(actorId, "asesor", "admin");
       const op = await operationOf(id);
       if (op.advisorId === actor.id) return;
-      ensure(!op.advisorId, "Otro asesor ya tomó esta operación.");
-      ensure(isOpen(op.status), "La operación ya está cerrada.");
-      await ds.operations.update(id, { advisorId: actor.id, updatedAt: iso() });
+      await ensureNotTaken(op, actor);
+      ensure(isAvailable(op), "La operación ya está cerrada.");
+      const taken = await ds.operations.updateIf(id, { advisorId: op.advisorId, status: op.status }, { advisorId: actor.id, updatedAt: iso() });
+      ensure(taken, "Otra persona la tomó recién. Actualizá la página.");
       await log(id, actor.id, `${actor.name} tomó la operación`);
+    },
+
+    /** Deja la operación libre, en la etapa en la que está, para que la siga otra persona. */
+    async releaseOperation(actorId: string, id: string) {
+      const { actor, op } = await assigned(actorId, id);
+      ensure(isOpen(op.status), "La operación ya está cerrada.");
+      if (await ds.operations.updateIf(id, { advisorId: actor.id }, { advisorId: null, updatedAt: iso() })) {
+        await log(id, actor.id, `${actor.name} soltó la operación`);
+      }
     },
 
     async checkBureau(actorId: string, id: string) {
@@ -474,6 +494,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
     /** Un admin o el asesor asignado decide con qué valor sigue: el propuesto o el de referencia. */
     async confirmValue(actorId: string, id: string, choice: "propuesto" | "referencia") {
       const [actor, op, events] = await Promise.all([actorOf(actorId, "asesor", "admin"), operationOf(id), ds.events.list()]);
+      await ensureNotTaken(op, actor);
       ensure(actor.role === "admin" || op.advisorId === actor.id, "Primero tomá la operación para poder gestionarla.");
       const flag = valueFlagOf(events, id);
       ensure(flag && isValuePending(events, op), "El valor de este auto ya está confirmado.");
@@ -575,7 +596,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
     async removeDocumentFile(actorId: string, documentId: string) {
       const { actor, doc, op } = await documentOf(actorId, documentId);
       ensure(doc.status !== "pendiente", "No hay ningún archivo para quitar.");
-      ensure(doc.status !== "verificado" || actor.role === "asesor", "Este documento ya está verificado.");
+      ensure(doc.status !== "verificado" || actor.role !== "cliente", "Este documento ya está verificado.");
       if (doc.fileUrl) await ds.files.remove(doc.fileUrl);
       await ds.documents.update(doc.id, {
         status: "pendiente",
@@ -590,7 +611,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
 
     async verifyDocument(actorId: string, documentId: string) {
       const { actor, doc, op } = await documentOf(actorId, documentId);
-      ensure(actor.role === "asesor", "Solo el asesor verifica documentos.");
+      ensure(actor.role !== "cliente", "Solo el equipo verifica documentos.");
       ensure(doc.fileName, "Todavía no hay un archivo para verificar.");
       if (doc.status === "verificado") return;
       await ds.documents.update(doc.id, { status: "verificado", note: null, updatedAt: iso() });
@@ -599,7 +620,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
 
     async observeDocument(actorId: string, documentId: string, note: string) {
       const { actor, doc, op } = await documentOf(actorId, documentId);
-      ensure(actor.role === "asesor", "Solo el asesor observa documentos.");
+      ensure(actor.role !== "cliente", "Solo el equipo observa documentos.");
       ensure(doc.fileName, "Todavía no hay un archivo para observar.");
       ensure(note.trim().length >= 5, "Explicá qué hay que corregir.");
       if (doc.status === "observado" && doc.note === note.trim()) return;
@@ -647,7 +668,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       const user = await ds.users.get(id);
       ensure(user, "El usuario ya no existe.");
       await ds.users.update(id, { active });
-      if (active || user.role !== "asesor") return;
+      if (active) return;
       for (const op of await ds.operations.list()) {
         if (op.advisorId !== id || !isOpen(op.status)) continue;
         await ds.operations.update(op.id, { advisorId: null, updatedAt: iso() });

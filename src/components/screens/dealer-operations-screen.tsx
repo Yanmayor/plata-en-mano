@@ -83,6 +83,7 @@ function RequestRow({ op }: { op: OperationView }) {
         </div>
         <div className="flex flex-wrap gap-2">
           {op.valuePending && <Badge tone="warn">Valor pendiente de confirmación</Badge>}
+          {op.taker && <Badge tone="idle">Tomada por {op.taker.name}</Badge>}
           <Badge tone={tone}>{label}</Badge>
         </div>
       </div>

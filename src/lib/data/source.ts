@@ -18,6 +18,8 @@ export interface Collection<T extends { id: string }> {
   get(id: string): Promise<T | null>;
   create(row: Omit<T, "id">): Promise<T>;
   update(id: string, patch: Partial<Omit<T, "id">>): Promise<T>;
+  /** Cambia la fila solo si sigue como se la leyó. Devuelve si la cambió: evita que dos personas se pisen. */
+  updateIf(id: string, current: Partial<T>, patch: Partial<Omit<T, "id">>): Promise<boolean>;
   remove(id: string): Promise<void>;
 }
 

@@ -20,6 +20,12 @@ function memoryCollection<T extends { id: string }>(seed: T[]): Collection<T> {
       rows.set(id, next);
       return structuredClone(next);
     },
+    updateIf: async (id, expected, patch) => {
+      const current = rows.get(id);
+      if (!current || (Object.keys(expected) as (keyof T)[]).some((key) => current[key] !== expected[key])) return false;
+      rows.set(id, { ...current, ...structuredClone(patch) });
+      return true;
+    },
     remove: async (id) => void rows.delete(id),
   };
 }

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createMemorySource } from "../data/memory-source";
 import type { DataSource } from "../data/source";
 import { chargesOf, installmentOf, loanPosition, paymentOf, quote, scheduleOf } from "../domain/credit";
-import { requestStateOf, type RequestEdit } from "../domain/dealer-request";
+import { requestStateOf, takenBy, type RequestEdit } from "../domain/dealer-request";
 import { isOpen } from "../domain/pipeline";
 import { isValuePending, valueFlagOf } from "../domain/value-check";
 import type { Operation, RateTable } from "../domain/types";
@@ -92,7 +92,7 @@ describe("circuito completo", () => {
 
     await expect(api.approve("u-ana", op.id, pay)).rejects.toThrow("tomá la operación");
     await api.takeOperation("u-ana", op.id);
-    await expect(api.takeOperation("u-tomas", op.id)).rejects.toThrow("Otro asesor");
+    await expect(api.takeOperation("u-tomas", op.id)).rejects.toThrow("La tiene tomada");
     await expect(api.approve("u-ana", op.id, pay)).rejects.toThrow("BCRA");
     await api.checkBureau("u-ana", op.id);
     await expect(api.adjustTerms("u-ana", op.id, { amount: 8_500, term: 9 })).rejects.toThrow("80%");
@@ -106,7 +106,7 @@ describe("circuito completo", () => {
     const docs = (await ds.documents.list()).filter((d) => d.operationId === op.id);
     for (const doc of docs) {
       await api.uploadDocument("u-lucia", doc.id, file);
-      await expect(api.verifyDocument("u-lucia", doc.id)).rejects.toThrow("Solo el asesor");
+      await expect(api.verifyDocument("u-lucia", doc.id)).rejects.toThrow("Solo el equipo");
       await api.verifyDocument("u-ana", doc.id);
     }
     await api.startRegistration("u-ana", op.id);
@@ -367,7 +367,8 @@ describe("valor del auto a confirmar", () => {
     await api.checkBureau("u-ana", op.id);
     await expect(api.approve("u-ana", op.id, "2027-01-10")).rejects.toThrow("confirmá el valor");
     await expect(api.confirmValue("u-norte", op.id, "propuesto")).rejects.toThrow("Tu rol");
-    await api.confirmValue("u-admin", op.id, "referencia");
+    await expect(api.confirmValue("u-admin", op.id, "referencia")).rejects.toThrow("La tiene tomada");
+    await api.confirmValue("u-ana", op.id, "referencia");
     expect((await ds.operations.get(op.id))!).toMatchObject({ vehicleValue: 32_900, amount: 8_000, status: "en_revision" });
     await expect(api.confirmValue("u-ana", op.id, "propuesto")).rejects.toThrow("ya está confirmado");
     await api.approve("u-ana", op.id, "2027-01-10");
@@ -400,6 +401,55 @@ describe("valor del auto a confirmar", () => {
     expect((await events(op.id)).filter((e) => e.internal)).toHaveLength(1);
     await api.editRequest("u-norte", op.id, { ...base, vehicleValue: 32_900 });
     expect(await pending(op.id)).toBe(false);
+  });
+});
+
+describe("tomar y soltar", () => {
+  const PAY = "2027-01-10";
+  const send = async () => (await api.createOperation("u-norte", await luciaRequest())).id;
+
+  it("un admin la toma y la gestiona; nadie más la pisa", async () => {
+    const id = await send();
+    await api.takeOperation("u-admin", id);
+    for (const action of [
+      () => api.takeOperation("u-ana", id),
+      () => api.checkBureau("u-ana", id),
+      () => api.reject("u-ana", id, "No cumple los requisitos."),
+      () => api.releaseOperation("u-ana", id),
+    ]) await expect(action()).rejects.toThrow("La tiene tomada");
+    await api.checkBureau("u-admin", id);
+    if (isValuePending(await ds.events.list(), (await ds.operations.get(id))!)) await api.confirmValue("u-admin", id, "propuesto");
+    await api.approve("u-admin", id, PAY);
+    expect((await ds.operations.get(id))!.status).toBe("aprobada");
+  });
+
+  it("un admin no elimina lo que tiene tomado otra persona", async () => {
+    const id = await send();
+    await api.takeOperation("u-ana", id);
+    await expect(api.cancelOperation("u-admin", id)).rejects.toThrow("La tiene tomada");
+    await api.releaseOperation("u-ana", id);
+    await api.cancelOperation("u-admin", id);
+    expect(await ds.operations.get(id)).toBeNull();
+  });
+
+  it("si dos la toman a la vez, queda para uno solo", async () => {
+    const id = await send();
+    const results = await Promise.allSettled([api.takeOperation("u-ana", id), api.takeOperation("u-tomas", id)]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect((await ds.events.list()).filter((e) => e.operationId === id && e.message.endsWith("tomó la operación"))).toHaveLength(1);
+  });
+
+  it("al soltarla o al rechazarla queda disponible, sin cambiar de etapa", async () => {
+    const id = await send();
+    await api.takeOperation("u-ana", id);
+    await api.releaseOperation("u-ana", id);
+    expect((await ds.operations.get(id))!).toMatchObject({ advisorId: null, status: "en_revision" });
+    await api.takeOperation("u-tomas", id);
+    await api.reject("u-tomas", id, "No cumple los requisitos.");
+    expect(takenBy((await ds.operations.get(id))!)).toBeNull();
+    await api.takeOperation("u-admin", id);
+    await api.goBack("u-admin", id);
+    expect(takenBy((await ds.operations.get(id))!)).toBe("u-admin");
   });
 });
 

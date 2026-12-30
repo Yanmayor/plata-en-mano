@@ -1,4 +1,4 @@
-import { STATUS, type Tone } from "./pipeline";
+import { isOpen, STATUS, type Tone } from "./pipeline";
 import type { ClientType, Operation, Vehicle } from "./types";
 
 type Sent = Pick<Operation, "dealerId" | "createdBy" | "clientId">;
@@ -21,6 +21,12 @@ export const isCancelled = (op: Pick<Operation, "status" | "rejectionReason">) =
 
 /** Nadie de Plata en Mano la tomó todavía. */
 export const isPending = (op: Pick<Operation, "status" | "advisorId">) => op.status === "en_revision" && op.advisorId === null;
+
+/** Quién la tiene tomada. Al terminar (liberada o rechazada) deja de estar tomada. */
+export const takenBy = (op: Pick<Operation, "status" | "advisorId">) => (isOpen(op.status) ? op.advisorId : null);
+
+/** Libre para tomar. Una rechazada también, para poder reabrirla. */
+export const isAvailable = (op: State) => takenBy(op) === null && op.status !== "liberada" && !isCancelled(op);
 
 /** Hasta acá se puede pedir un cambio. Después la prenda ya está en trámite. */
 export const acceptsChanges = (op: Pick<Operation, "status">) => ["en_revision", "aprobada", "documentacion"].includes(op.status);

@@ -98,7 +98,7 @@ export function ValueCard({ op }: { op: OperationView }) {
   const difference = proposed - reference;
   const sign = difference > 0 ? "+" : "-";
   const cash = (value: number) => money(value, op.currency);
-  const canDecide = op.valuePending && (me.role === "admin" || op.advisorId === me.id);
+  const canDecide = op.valuePending && (op.advisorId === me.id || (me.role === "admin" && !op.taker));
   const decide = (choice: "propuesto" | "referencia") => run(() => api.confirmValue(me.id, op.id, choice), "Valor del auto confirmado.");
   return (
     <Card title="Valor a controlar" action={<Badge tone={op.valuePending ? "warn" : "ok"}>{op.valuePending ? "A confirmar" : `Quedó en ${cash(op.vehicleValue)}`}</Badge>}>
@@ -120,7 +120,7 @@ export function ValueCard({ op }: { op: OperationView }) {
       )}
       <p className="mt-5 text-sm text-body">
         Esto lo ve solo Plata en Mano. {op.valuePending && "La concesionaria ve que está pendiente de confirmación."}
-        {op.valuePending && !canDecide && " Lo decide un admin o el asesor que tome la operación."}
+        {op.valuePending && !canDecide && " Lo decide quien tiene tomada la operación."}
       </p>
     </Card>
   );

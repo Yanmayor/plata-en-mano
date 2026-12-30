@@ -56,7 +56,7 @@ export function OperationsList({ operations }: { operations: OperationView[] }) 
                   <th scope="col">Auto</th>
                   <th scope="col">Cliente</th>
                   <th scope="col" className="hidden lg:table-cell">Concesionaria</th>
-                  {showAdvisor && <th scope="col" className="hidden lg:table-cell">Asesor</th>}
+                  {showAdvisor && <th scope="col" className="hidden lg:table-cell">Tomada por</th>}
                   <th scope="col" className="text-right">Préstamo</th>
                   <th scope="col">Estado</th>
                   <th scope="col" className="text-right">Ingresó</th>
@@ -75,7 +75,7 @@ export function OperationsList({ operations }: { operations: OperationView[] }) 
                     </td>
                     <td>{op.client.name}</td>
                     <td className="hidden lg:table-cell">{op.dealer?.name ?? <span className="text-body">Particular</span>}</td>
-                    {showAdvisor && <td className="hidden lg:table-cell">{op.advisor?.name ?? <span className="text-body">Sin asignar</span>}</td>}
+                    {showAdvisor && <td className="hidden lg:table-cell">{op.taker?.name ?? <span className="text-body">{isOpen(op.status) ? "Nadie" : "Terminada"}</span>}</td>}
                     <td className="tnum text-right whitespace-nowrap">{money(op.amount, op.currency)}</td>
                     <td><StatusBadge op={op} />{op.valuePending && <span className="mt-1.5 block text-[13px] text-warn">Valor a confirmar</span>}</td>
                     <td className="text-right whitespace-nowrap text-body">{shortDate(op.createdAt)}</td>
@@ -93,7 +93,7 @@ export function OperationsList({ operations }: { operations: OperationView[] }) 
                   </Link>
                   <span className="tnum font-medium whitespace-nowrap">{money(op.amount, op.currency)}</span>
                 </div>
-                <p className="mt-0.5 mb-3 text-sm text-body">{op.client.name} · {op.code}</p>
+                <p className="mt-0.5 mb-3 text-sm text-body">{op.client.name} · {op.code}{showAdvisor && op.taker && ` · Tomada por ${op.taker.name}`}</p>
                 <StatusBadge op={op} />{op.valuePending && <span className="mt-1.5 block text-[13px] text-warn">Valor a confirmar</span>}
               </li>
             ))}

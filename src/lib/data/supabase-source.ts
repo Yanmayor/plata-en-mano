@@ -40,6 +40,13 @@ function table<T extends { id: string }>(db: SupabaseClient, name: string): Coll
       check(error);
       return fromRow<T>(data);
     },
+    updateIf: async (id, current, patch) => {
+      let query = db.from(name).update(toRow(patch)).eq("id", id);
+      for (const [key, value] of Object.entries(toRow(current))) query = value === null ? query.is(key, null) : query.eq(key, value);
+      const { data, error } = await query.select("id");
+      check(error);
+      return data!.length > 0;
+    },
     remove: async (id) => check((await db.from(name).delete().eq("id", id)).error),
   };
 }

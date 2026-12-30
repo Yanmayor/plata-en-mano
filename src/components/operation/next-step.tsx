@@ -8,8 +8,8 @@ import { Card, Facts } from "@/components/ui/display";
 import { Dialog, DialogForm } from "@/components/ui/dialog";
 import { Field, Input, Textarea } from "@/components/ui/form";
 import { addBusinessDays, toDay } from "@/lib/domain/dates";
-import { acceptsChanges, isCancelled, isPending, reviewLabel, sentByDealer } from "@/lib/domain/dealer-request";
-import { CLIENT_DOCUMENTS, previousStage, STATUS } from "@/lib/domain/pipeline";
+import { acceptsChanges, isAvailable, isCancelled, isPending, reviewLabel, sentByDealer } from "@/lib/domain/dealer-request";
+import { CLIENT_DOCUMENTS, isOpen, previousStage, STATUS } from "@/lib/domain/pipeline";
 import { longDate, money } from "@/lib/format";
 import { ROLES } from "@/lib/roles";
 import { vehicleName, type OperationView } from "@/lib/selectors";
@@ -34,7 +34,7 @@ export function NextStep({ op }: { op: OperationView }) {
     if ((await run(action, message)).ok) close();
   };
 
-  const mine = me.role === "asesor" && op.advisorId === me.id;
+  const mine = op.advisorId === me.id;
   const verified = op.documents.filter((d) => d.status === "verificado").length;
   // Durante la revisión solo hacen falta los documentos personales.
   const toLoad = op.documents.filter(
@@ -47,16 +47,19 @@ export function NextStep({ op }: { op: OperationView }) {
   const keeps = me.role !== "admin" && sentByDealer(op);
   const cancellable =
     me.role === "admin"
-      ? op.status !== "liberada"
+      ? op.status !== "liberada" && (!op.taker || mine)
       : op.status === "en_revision" && (me.role === "cliente" || (me.role === "concesionaria" && op.createdBy === me.id));
 
   let title = STATUS[op.status].label;
   let body: React.ReactNode = me.role === "concesionaria" ? STATUS[op.status].dealer : STATUS[op.status].client;
   let actions: React.ReactNode = null;
 
-  if (me.role === "asesor" && !op.advisorId) {
-    title = "Nadie tomó esta operación";
-    body = "Tomala para evaluarla. El cliente y la concesionaria van a ver tus datos de contacto.";
+  const team = me.role === "asesor" || me.role === "admin";
+  if (team && !mine && isAvailable(op)) {
+    title = isOpen(op.status) ? "Nadie tomó esta operación" : title;
+    body = isOpen(op.status)
+      ? "Tomala para gestionarla. El cliente y la concesionaria van a ver tus datos de contacto."
+      : "La solicitud no fue aprobada. Si cambió la situación, tomala para reabrirla.";
     actions = <Button onClick={() => run(() => api.takeOperation(me.id, op.id), "La operación es tuya.")}>Tomar operación</Button>;
   } else if (mine) {
     switch (op.status) {
@@ -107,21 +110,24 @@ export function NextStep({ op }: { op: OperationView }) {
         body = "La solicitud está cerrada. Si cambió la situación, podés reabrirla.";
         break;
     }
-  } else if (me.role === "asesor" || me.role === "admin") {
+  } else if (team) {
+    if (op.taker) title = `Tomada por ${op.taker.name}`;
     body = {
-      en_revision: op.advisor ? `${op.advisor.name} está evaluando la solicitud.` : "Está en la cola, esperando que la tome un asesor.",
+      en_revision: "Está evaluando la solicitud.",
       aprobada: "El crédito está aprobado. Falta pasar a documentación.",
       documentacion: `${verified} de ${op.documents.length} documentos verificados.`,
       prenda_en_inscripcion: "El registro automotor está inscribiendo la prenda.",
-      prenda_inscripta: "La prenda está inscripta. Falta que el asesor autorice el pago.",
+      prenda_inscripta: "La prenda está inscripta. Falta autorizar el pago.",
       liberada: `Se liberaron ${money(op.amount, op.currency)} para ${receiver}.`,
       rechazada: "La solicitud no fue aprobada.",
     }[op.status];
+    if (op.taker) body = <>{body} La podés ver, pero no gestionar hasta que la suelte.</>;
     if (op.valuePending) body = <>{body} Falta confirmar el valor del auto.</>;
   } else if (me.role === "concesionaria" && sentByDealer(op) && acceptsChanges(op)) {
     const pending = isPending(op);
     title = reviewLabel(op)?.label ?? title;
     if (pending) body = "Todavía no la tomó ningún asesor. La podés editar. No entregues el auto.";
+    if (op.taker) body = <>{body} Tomada por {op.taker.name}.</>;
     if (op.valuePending) body = <>{body} El valor del auto está pendiente de confirmación.</>;
     actions = <Button variant="outline" onClick={() => open("cambio")}>{pending ? "Editar" : "Pedir un cambio"}</Button>;
   } else if (me.role === "cliente" && toLoad > 0 && ["en_revision", "aprobada", "documentacion"].includes(op.status)) {
@@ -147,7 +153,7 @@ export function NextStep({ op }: { op: OperationView }) {
         </div>
         {actions && <div className="flex flex-wrap gap-3">{actions}</div>}
       </div>
-      {(op.payoutDate || (mine && back) || cancellable) && (
+      {(op.payoutDate || (mine && (back || op.taker)) || cancellable) && (
         <div className="mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-line pt-5">
           <p className="text-[15px] text-body">
             {op.payoutDate && (
@@ -163,6 +169,9 @@ export function NextStep({ op }: { op: OperationView }) {
               <Button size="sm" variant="ghost" onClick={() => open("volver")}>
                 {back === "en_revision" ? "Reabrir evaluación" : `Volver a ${STATUS[back].label.toLowerCase()}`}
               </Button>
+            )}
+            {mine && op.taker && (
+              <Button size="sm" variant="ghost" onClick={() => run(() => api.releaseOperation(me.id, op.id), "La soltaste. Ya la puede tomar otra persona.")}>Soltar operación</Button>
             )}
             {cancellable && (
               <Button size="sm" variant="ghost" onClick={() => open("cancelar")}>

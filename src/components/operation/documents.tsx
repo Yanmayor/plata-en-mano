@@ -16,7 +16,7 @@ export function Documents({ op }: { op: OperationView }) {
   const { me, api, run } = usePlatform();
   const [observing, setObserving] = useState<OperationDocument | null>(null);
   const [note, setNote] = useState("");
-  const advisor = me.role === "asesor" && op.advisorId === me.id;
+  const advisor = op.advisorId === me.id;
   const editable = (advisor || me.role === "cliente") && ["en_revision", "aprobada", "documentacion"].includes(op.status);
   const verified = op.documents.filter((d) => d.status === "verificado").length;
 
