@@ -1,7 +1,9 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
+import { findName } from "@/lib/client-name";
 import { createSupabaseSource } from "@/lib/data/supabase-source";
+import { isValidCuit, normalizeCuit } from "@/lib/domain/validation";
 import type { Snapshot } from "@/lib/selectors";
 import { checkFile, createPlatform, RuleError, type Platform } from "@/lib/services/platform";
 import { currentUser, readSnapshot } from "@/lib/session";
@@ -43,6 +45,17 @@ export async function callPlatform(method: string, args: unknown[]): Promise<Res
 export async function refreshPlatform(): Promise<Snapshot | null> {
   const me = await currentUser();
   return me && readSnapshot(me);
+}
+
+/** Nombre del cliente por CUIT, para la concesionaria que lo está cargando. No pide ningún informe. */
+export async function findClientName(cuit: string): Promise<Result<string | null>> {
+  return attempt(async () => {
+    const me = await currentUser();
+    if (!me) throw new RuleError(EXPIRED);
+    if (me.role !== "concesionaria") throw new RuleError("Tu rol no permite hacer esto.");
+    if (typeof cuit !== "string" || !isValidCuit(cuit)) throw new RuleError("El CUIT no es válido.");
+    return findName(normalizeCuit(cuit));
+  });
 }
 
 /** Permiso de un solo uso para que el navegador suba un archivo directo a Storage. */

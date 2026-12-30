@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useRef, useState, type ReactNode } from "react";
+import { findClientName } from "@/app/(plataforma)/actions";
 import { FundingSplit } from "@/components/operation/funding";
 import { OperationsList } from "@/components/operation/operations-list";
 import { QuoteFields } from "@/components/operation/quote-fields";
@@ -14,7 +15,7 @@ import { Card, Empty, PageHeader, StatusBadge } from "@/components/ui/display";
 import { Dialog, DialogForm } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/form";
 import { useFreshForm } from "@/components/use-fresh-form";
-import { nameByCuit, vehiclePrice } from "@/lib/data/autofill-example";
+import { vehiclePrice } from "@/lib/data/autofill-example";
 import { findVehicle, type FoundVehicle } from "@/lib/data/vehicle-lookup";
 import { quote } from "@/lib/domain/credit";
 import { isOpen } from "@/lib/domain/pipeline";
@@ -126,6 +127,9 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
   const [lookup, setLookup] = useState<Lookup>({ status: "nada" });
   const [editingCar, setEditingCar] = useState(false);
   const lastSearch = useRef(0);
+  const [person, setPerson] = useState<string | null>(null);
+  const [nameSearch, setNameSearch] = useState<"nada" | "buscando" | "encontrado" | "desconocido" | "falla">("nada");
+  const lastName = useRef(0);
   const [client, setClient] = useState({ name: "", cuit: "", email: "", phone: "" });
   // Un error se muestra al salir del campo. Los vacíos, recién al querer enviar.
   const [touched, setTouched] = useState<string[]>([]);
@@ -143,8 +147,6 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
   const searching = lookup.status === "buscando";
   const price = referenceOf(vehicle, plated);
   const vehicleDone = !!vehicle.brand.trim() && !!vehicle.model.trim() && vehicle.year.length === 4;
-  const personOf = (cuit: string) => nameByCuit(cuit) ?? (isValidCuit(cuit) ? (data.users.find((u) => u.cuit === normalizeCuit(cuit))?.name ?? null) : null);
-  const person = personOf(client.cuit);
 
   const request: RequestDraft = { ...vehicle, ...client, amount: draft.amount, vehicleValue: draft.vehicleValue, term };
   // El servidor hace el mismo control al recibirla: acá solo se avisa.
@@ -200,10 +202,23 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
     setEditingCar(true);
     from.closest("form")?.querySelector<HTMLInputElement>(`input[name="${field}"]`)?.focus();
   }
-  function changeCuit(cuit: string) {
-    const nextPerson = personOf(cuit);
-    const name = nextPerson !== person && (!client.name.trim() || client.name === person) ? (nextPerson ?? "") : client.name;
-    setClient({ ...client, cuit, name });
+  async function changeCuit(cuit: string) {
+    if (normalizeCuit(cuit) === normalizeCuit(client.cuit)) return setClient({ ...client, cuit });
+    // Con otro CUIT, el nombre que se había completado solo ya no corresponde.
+    setClient({ ...client, cuit, name: client.name === person ? "" : client.name });
+    setPerson(null);
+
+    const search = ++lastName.current;
+    if (!isValidCuit(cuit)) return setNameSearch("nada");
+    setNameSearch("buscando");
+    const answer = await findClientName(cuit).catch(() => ({ ok: false as const }));
+    // Si mientras tanto cambiaron el CUIT, esta respuesta ya no sirve.
+    if (search !== lastName.current) return;
+    const found = (answer.ok && answer.value) || data.users.find((u) => u.cuit === normalizeCuit(cuit))?.name || null;
+    setNameSearch(found ? "encontrado" : answer.ok ? "desconocido" : "falla");
+    if (!found) return;
+    setPerson(found);
+    setClient((c) => (c.name.trim() ? c : { ...c, name: found }));
   }
 
   function review(form: HTMLFormElement) {
@@ -326,7 +341,15 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
               ) : person ? (
                 <p className="mt-5 rounded-control bg-ok-soft px-4 py-3 text-[15px] text-ok">Cliente: <strong className="font-medium">{person}</strong></p>
               ) : (
-                isValidCuit(client.cuit) && <p className="mt-5 text-[15px] text-body">El CUIT es válido, pero no encontramos el nombre. Escribilo vos.</p>
+                nameSearch !== "nada" && (
+                  <p className="mt-5 text-[15px] text-body">
+                    {nameSearch === "buscando"
+                      ? "Buscando el nombre…"
+                      : nameSearch === "falla"
+                        ? "No pudimos buscar el nombre. Escribilo vos."
+                        : "El CUIT es válido, pero no encontramos el nombre. Escribilo vos."}
+                  </p>
+                )
               )}
             </div>
           </Card>
