@@ -11,9 +11,10 @@ import { isOpen } from "@/lib/domain/pipeline";
 import { money, plate, shortDate } from "@/lib/format";
 import { matches, vehicleName, type OperationView } from "@/lib/selectors";
 
-type Filter = "curso" | "liberadas" | "rechazadas" | "canceladas" | "todas";
+type Filter = "curso" | "liberadas" | "rechazadas" | "canceladas" | "valor" | "todas";
 const FILTERS: { value: Filter; label: string; test(op: OperationView): boolean }[] = [
   { value: "curso", label: "En curso", test: (op) => isOpen(op.status) },
+  { value: "valor", label: "Valor a confirmar", test: (op) => op.valuePending },
   { value: "liberadas", label: "Liberadas", test: (op) => op.status === "liberada" },
   { value: "rechazadas", label: "Rechazadas", test: (op) => op.status === "rechazada" && !isCancelled(op) },
   { value: "canceladas", label: "Canceladas", test: isCancelled },
@@ -37,7 +38,7 @@ export function OperationsList({ operations }: { operations: OperationView[] }) 
           size="sm"
           value={filter}
           onValue={setFilter}
-          options={FILTERS.filter((f) => f.value !== "canceladas" || filter === f.value || operations.some(f.test)).map((f) => ({ value: f.value, label: `${f.label} ${operations.filter(f.test).length}` }))}
+          options={FILTERS.filter((f) => !["canceladas", "valor"].includes(f.value) || filter === f.value || operations.some(f.test)).map((f) => ({ value: f.value, label: `${f.label} ${operations.filter(f.test).length}` }))}
         />
         <label className="relative w-full sm:w-72">
           <span className="sr-only">Buscar operaciones</span>
@@ -86,7 +87,7 @@ export function OperationsList({ operations }: { operations: OperationView[] }) 
                     {showDealer && <td className="hidden lg:table-cell">{op.dealer?.name ?? <span className="text-body">Particular</span>}</td>}
                     {showAdvisor && <td className="hidden lg:table-cell">{op.advisor?.name ?? <span className="text-body">Sin asignar</span>}</td>}
                     <td className="tnum text-right whitespace-nowrap">{money(op.amount, op.currency)}</td>
-                    <td><StatusBadge op={op} dealer={!showDealer} /></td>
+                    <td><StatusBadge op={op} dealer={!showDealer} />{op.valuePending && <span className="mt-1.5 block text-[13px] text-warn">{showDealer ? "Valor a confirmar" : "Valor pendiente de confirmación"}</span>}</td>
                     <td className="text-right whitespace-nowrap text-body">{shortDate(op.createdAt)}</td>
                   </tr>
                 ))}
@@ -103,7 +104,7 @@ export function OperationsList({ operations }: { operations: OperationView[] }) 
                   <span className="tnum font-medium whitespace-nowrap">{money(op.amount, op.currency)}</span>
                 </div>
                 <p className="mt-0.5 mb-3 text-sm text-body">{op.client.name} · {op.code}</p>
-                <StatusBadge op={op} dealer={!showDealer} />
+                <StatusBadge op={op} dealer={!showDealer} />{op.valuePending && <span className="mt-1.5 block text-[13px] text-warn">{showDealer ? "Valor a confirmar" : "Valor pendiente de confirmación"}</span>}
               </li>
             ))}
           </ul>

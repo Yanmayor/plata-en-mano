@@ -73,7 +73,10 @@ function RequestRow({ op }: { op: OperationView }) {
           <Link href={`/operaciones/${op.id}`} className="text-lg font-medium hover:underline">{vehicleName(op)} {op.vehicle.year}</Link>
           <p className="text-sm text-body">{op.client.name} · {op.code} · {plate(op.vehicle.plate)} · {shortDate(op.createdAt)}</p>
         </div>
-        <Badge tone={tone}>{label}</Badge>
+        <div className="flex flex-wrap gap-2">
+          {op.valuePending && <Badge tone="warn">Valor pendiente de confirmación</Badge>}
+          <Badge tone={tone}>{label}</Badge>
+        </div>
       </div>
       <div className="mt-4 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
         <div>

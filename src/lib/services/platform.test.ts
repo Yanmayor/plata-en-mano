@@ -4,6 +4,7 @@ import type { DataSource } from "../data/source";
 import { chargesOf, installmentOf, loanPosition, paymentOf, quote, scheduleOf } from "../domain/credit";
 import { requestStateOf, type RequestEdit } from "../domain/dealer-request";
 import { isOpen } from "../domain/pipeline";
+import { isValuePending, valueFlagOf } from "../domain/value-check";
 import type { Operation, RateTable } from "../domain/types";
 import { addMonths, toDay } from "../domain/dates";
 import { isValidCuit, isValidPlate } from "../domain/validation";
@@ -309,6 +310,70 @@ describe("pedidos de la concesionaria", () => {
     expect((await history(op.id)).at(-1)).toBe("Cancelada por la concesionaria");
     await expect(api.takeOperation("u-ana", op.id)).rejects.toThrow("cerrada");
     await expect(api.editRequest("u-norte", op.id, edit(op, { amount: 5_000 }))).rejects.toThrow("ya no se puede");
+  });
+});
+
+describe("valor del auto a confirmar", () => {
+  const HILUX = { brand: "Toyota", model: "Hilux", year: 2019, plate: "AE123BC" };
+  const send = async (vehicleValue: number, patch: Partial<NewOperation> = {}) =>
+    api.createOperation("u-norte", await luciaRequest({ vehicle: HILUX, vehicleValue, amount: 8_000, ...patch }));
+  const events = async (id: string) => (await ds.events.list()).filter((e) => e.operationId === id);
+  const pending = async (id: string) => isValuePending(await ds.events.list(), (await ds.operations.get(id))!);
+
+  it("con el valor de referencia sigue normal", async () => {
+    const op = await send(32_900);
+    expect(await pending(op.id)).toBe(false);
+    expect((await events(op.id)).map((e) => e.message)).toEqual(["Solicitud recibida"]);
+  });
+
+  it("con otro valor queda a confirmar, y la comparación es interna", async () => {
+    const op = await send(36_000);
+    expect(await pending(op.id)).toBe(true);
+    expect(valueFlagOf(await ds.events.list(), op.id)).toEqual({ reference: 32_900, proposed: 36_000 });
+    const visible = (await events(op.id)).filter((e) => !e.internal).map((e) => e.message);
+    expect(visible).toEqual(["Solicitud recibida", "Valor del auto pendiente de confirmación"]);
+    expect((await events(op.id)).find((e) => e.internal)!.message).toBe("Valor a confirmar: referencia US$ 32.900, puso US$ 36.000 (+US$ 3.100)");
+  });
+
+  it("no se aprueba hasta que un asesor o un admin decide", async () => {
+    const op = await send(36_000);
+    await api.takeOperation("u-ana", op.id);
+    await api.checkBureau("u-ana", op.id);
+    await expect(api.approve("u-ana", op.id, "2027-01-10")).rejects.toThrow("confirmá el valor");
+    await expect(api.confirmValue("u-norte", op.id, "propuesto")).rejects.toThrow("Tu rol");
+    await api.confirmValue("u-admin", op.id, "referencia");
+    expect((await ds.operations.get(op.id))!).toMatchObject({ vehicleValue: 32_900, amount: 8_000, status: "en_revision" });
+    await expect(api.confirmValue("u-ana", op.id, "propuesto")).rejects.toThrow("ya está confirmado");
+    await api.approve("u-ana", op.id, "2027-01-10");
+  });
+
+  it("aceptar lo propuesto lo deja como estaba", async () => {
+    const op = await send(36_000);
+    await api.confirmValue("u-admin", op.id, "propuesto");
+    expect((await ds.operations.get(op.id))!.vehicleValue).toBe(36_000);
+    expect(await pending(op.id)).toBe(false);
+  });
+
+  it("no usa la referencia si el monto se pasa del máximo", async () => {
+    const op = await send(36_000, { amount: 28_000 });
+    await expect(api.confirmValue("u-admin", op.id, "referencia")).rejects.toThrow("US$ 26.320");
+    expect(await pending(op.id)).toBe(true);
+  });
+
+  it("cambiar el modelo a mano no esquiva el control de la patente", async () => {
+    const op = await send(41_000 , { vehicle: { ...HILUX, model: "Corolla Cross", year: 2026 } });
+    expect(valueFlagOf(await ds.events.list(), op.id)).toEqual({ reference: 32_900, proposed: 41_000 });
+  });
+
+  it("al editar el pedido se vuelve a controlar", async () => {
+    const op = await send(32_900);
+    const base = { vehicle: op.vehicle, amount: op.amount, term: op.term, clientType: op.clientType, note: "" };
+    await api.editRequest("u-norte", op.id, { ...base, vehicleValue: 36_000 });
+    expect(await pending(op.id)).toBe(true);
+    await api.editRequest("u-norte", op.id, { ...base, vehicleValue: 36_000, amount: 9_000 });
+    expect((await events(op.id)).filter((e) => e.internal)).toHaveLength(1);
+    await api.editRequest("u-norte", op.id, { ...base, vehicleValue: 32_900 });
+    expect(await pending(op.id)).toBe(false);
   });
 });
 

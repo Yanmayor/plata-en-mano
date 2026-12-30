@@ -39,6 +39,7 @@ export function AdvisorQueueScreen() {
                 <div>
                   <div className="mb-3 flex flex-wrap gap-2">
                     <Badge tone={i === 0 ? "warn" : "idle"}>{waiting(elapsed(op.createdAt, data.now))}</Badge>
+                    {op.valuePending && <Badge tone="warn">Valor a confirmar</Badge>}
                     {op.status !== "en_revision" && <StatusBadge op={op} />}
                   </div>
                   <h2 className="text-xl tracking-tight">

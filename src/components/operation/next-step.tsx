@@ -62,12 +62,14 @@ export function NextStep({ op }: { op: OperationView }) {
     switch (op.status) {
       case "en_revision":
         title = "Evaluá la solicitud";
-        body = op.bureauCheckedAt
+        body = op.valuePending
+          ? "La concesionaria puso un valor distinto al de referencia. Confirmalo más abajo para poder aprobar."
+          : op.bureauCheckedAt
           ? "Ya consultaste el BCRA. Ajustá el monto si hace falta y resolvé la solicitud."
           : "Consultá la situación del cliente en el BCRA para poder aprobar.";
         actions = (
           <>
-            <Button disabled={!op.bureauCheckedAt} onClick={() => open("aprobar")}>Aprobar</Button>
+            <Button disabled={!op.bureauCheckedAt || op.valuePending} onClick={() => open("aprobar")}>Aprobar</Button>
             <Button variant="outline" onClick={() => open("rechazar")}>Rechazar</Button>
           </>
         );
@@ -115,10 +117,12 @@ export function NextStep({ op }: { op: OperationView }) {
       liberada: `Se liberaron ${money(op.amount, op.currency)} para ${receiver}.`,
       rechazada: "La solicitud no fue aprobada.",
     }[op.status];
+    if (op.valuePending) body = <>{body} Falta confirmar el valor del auto.</>;
   } else if (me.role === "concesionaria" && sentByDealer(op) && acceptsChanges(op)) {
     const pending = isPending(op);
     title = reviewLabel(op)?.label ?? title;
     if (pending) body = "Todavía no la tomó ningún asesor. La podés editar. No entregues el auto.";
+    if (op.valuePending) body = <>{body} El valor del auto está pendiente de confirmación.</>;
     actions = <Button variant="outline" onClick={() => open("cambio")}>{pending ? "Editar" : "Pedir un cambio"}</Button>;
   } else if (me.role === "cliente" && toLoad > 0 && ["en_revision", "aprobada", "documentacion"].includes(op.status)) {
     actions = (

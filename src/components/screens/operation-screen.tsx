@@ -2,7 +2,7 @@
 
 import { useParams } from "next/navigation";
 import { Documents } from "@/components/operation/documents";
-import { AdjustCard, BureauCard } from "@/components/operation/evaluation";
+import { AdjustCard, BureauCard, ValueCard } from "@/components/operation/evaluation";
 import { FundingSplit } from "@/components/operation/funding";
 import { NextStep } from "@/components/operation/next-step";
 import { Road } from "@/components/operation/road";
@@ -60,6 +60,7 @@ export function OperationScreen() {
           )}
           {staff && (
             <>
+              <ValueCard op={op} />
               <BureauCard op={op} />
               <AdjustCard key={`${op.amount}-${op.term}-${op.vehicleValue}`} op={op} />
             </>

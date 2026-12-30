@@ -1,3 +1,4 @@
+import { isValuePending } from "./domain/value-check";
 import type {
   Dealer,
   DealerRates,
@@ -26,6 +27,8 @@ export interface OperationView extends Operation {
   dealer: Dealer | null;
   advisor: User | null;
   documents: OperationDocument[];
+  /** El valor del auto espera la confirmación de Plata en Mano. */
+  valuePending: boolean;
 }
 
 export function canSee(op: Operation, me: User): boolean {
@@ -53,6 +56,7 @@ export function operationsFor(data: Snapshot, me: User): OperationView[] {
       dealer: op.dealerId ? (dealers.get(op.dealerId) ?? null) : null,
       advisor: op.advisorId ? (users.get(op.advisorId) ?? null) : null,
       documents: data.documents.filter((d) => d.operationId === op.id),
+      valuePending: isValuePending(data.events, op),
     }))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }

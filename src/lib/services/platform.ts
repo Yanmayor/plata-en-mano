@@ -1,5 +1,6 @@
 import type { DataSource, Upload } from "../data/source";
 import { SETTINGS_ID } from "../data/source";
+import { referenceValue } from "../data/vehicle-lookup";
 import { chargesOf, quote, repriced, tableFor } from "../domain/credit";
 import { argentinaDay } from "../domain/dates";
 import { acceptsChanges, CANCELLED_BY, CHANGE_REQUESTED, isCancelled, isPending, sentByDealer, type RequestEdit } from "../domain/dealer-request";
@@ -19,6 +20,7 @@ import type {
   User,
   Vehicle,
 } from "../domain/types";
+import { flagMessage, isValuePending, VALUE_PENDING, VALUE_SETTLED, valueFlagOf } from "../domain/value-check";
 import {
   isValidCuit,
   isValidEmail,
@@ -186,6 +188,21 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
     return pairs.filter(([, before, after]) => before !== after).map(([label, before, after]) => `${label} de ${before} a ${after}`);
   }
 
+  /**
+   * Si la concesionaria puso un valor distinto al de referencia, queda a confirmar. La
+   * comparación va en un movimiento interno. Si volvió a la referencia, se levanta.
+   */
+  async function checkValue(op: Operation, actor: User) {
+    if (op.currency !== "USD") return;
+    const reference = await referenceValue(op.vehicle);
+    if (reference !== null && reference !== op.vehicleValue) {
+      await log(op.id, actor.id, flagMessage(reference, op.vehicleValue, op.currency), { internal: true });
+      await log(op.id, actor.id, VALUE_PENDING);
+    } else if (isValuePending(await ds.events.list(), op)) {
+      await log(op.id, actor.id, `${VALUE_SETTLED}: ${money(op.vehicleValue, op.currency)}`);
+    }
+  }
+
   async function removeOperation(id: string) {
     const documents = (await ds.documents.list()).filter((d) => d.operationId === id);
     const events = (await ds.events.list()).filter((e) => e.operationId === id);
@@ -322,6 +339,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
           });
         }),
       ]);
+      if (isDealer) await checkValue(op, actor);
       return op;
     },
 
@@ -346,6 +364,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       checkAmounts({ ...op, vehicleValue: input.vehicleValue }, await settingsOf());
       await ds.operations.update(id, { vehicle, vehicleValue: input.vehicleValue, updatedAt: iso() });
       await log(id, actor.id, "Datos del auto actualizados");
+      if (actor.role === "concesionaria" && op.status === "en_revision") await checkValue({ ...op, vehicle, vehicleValue: input.vehicleValue }, actor);
     },
 
     /**
@@ -381,7 +400,9 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
         await ds.operations.update(op.id, { ...next, requestedAmount: next.amount, ...charges, updatedAt: iso() });
         const reviewed = next.amount !== op.amount || next.vehicleValue !== op.vehicleValue || next.term !== op.term;
         const outcome = result.status === "automatica" ? "está dentro del monto automático" : "por el monto, la tiene que evaluar un asesor";
+        const revalued = next.vehicleValue !== op.vehicleValue || changesOf(op, { ...op, vehicle: next.vehicle }).length > 0;
         await log(op.id, actor.id, `Pedido editado: ${changes.join("; ")}.${reviewed ? ` Se volvió a evaluar: ${outcome}.` : ""}`);
+        if (revalued) await checkValue({ ...op, ...next }, actor);
       }
       if (note) await log(op.id, actor.id, `${CHANGE_REQUESTED}"${note}"`);
       return "editado";
@@ -437,9 +458,23 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       await log(op.id, actor.id, charges.monthlyRate === op.monthlyRate ? "Monto y plazo ajustados" : "Monto, plazo y tasa ajustados");
     },
 
+    /** Un admin o el asesor asignado decide con qué valor sigue: el propuesto o el de referencia. */
+    async confirmValue(actorId: string, id: string, choice: "propuesto" | "referencia") {
+      const [actor, op, events] = await Promise.all([actorOf(actorId, "asesor", "admin"), operationOf(id), ds.events.list()]);
+      ensure(actor.role === "admin" || op.advisorId === actor.id, "Primero tomá la operación para poder gestionarla.");
+      const flag = valueFlagOf(events, id);
+      ensure(flag && isValuePending(events, op), "El valor de este auto ya está confirmado.");
+      const vehicleValue = choice === "referencia" ? flag.reference : op.vehicleValue;
+      const { maxAmount, status } = quote({ ...op, vehicleValue }, await settingsOf());
+      ensure(status !== "excede", `Con ese valor el máximo es ${money(maxAmount, op.currency)}. Primero hay que bajar el monto.`);
+      if (vehicleValue !== op.vehicleValue) await ds.operations.update(id, { vehicleValue, updatedAt: iso() });
+      await log(id, actor.id, `${VALUE_SETTLED}: ${money(vehicleValue, op.currency)}`);
+    },
+
     async approve(actorId: string, id: string, payoutDate: string) {
       const { actor, op } = await assigned(actorId, id);
       ensure(op.status === "en_revision", "Esta solicitud ya fue resuelta.");
+      ensure(!isValuePending(await ds.events.list(), op), "Antes de aprobar, confirmá el valor del auto.");
       ensure(op.bureauCheckedAt, "Antes de aprobar, consultá la situación en el BCRA.");
       checkAmounts(op, await settingsOf());
       ensure(payoutDate >= argentinaDay(clock()), "La fecha estimada de pago no puede ser anterior a hoy.");

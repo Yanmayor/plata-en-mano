@@ -147,6 +147,9 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
   const person = personOf(client.cuit);
 
   const request: RequestDraft = { ...vehicle, ...client, amount: draft.amount, vehicleValue: draft.vehicleValue, term };
+  // El servidor hace el mismo control al recibirla: acá solo se avisa.
+  const reference = plated?.value ?? vehiclePrice(vehicle);
+  const valueToConfirm = !searching && reference !== null && !!draft.vehicleValue && draft.vehicleValue !== reference;
   const errors = requestErrors(request, data.now);
   if (result.status === "excede") errors.amount = `Para este auto financiamos hasta ${money(result.maxAmount, currency)}.`;
   const shown = Object.fromEntries(
@@ -157,6 +160,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
   const wrongVehicle = !!plated && !sameVehicle(vehicle, plated);
   // En gris mientras sea lo que trajo la patente y nadie haya pedido editarlo.
   const locked = searching || (!!plated && !wrongVehicle && !editingCar);
+  const valueLocked = locked && price !== null && draft.vehicleValue === price;
 
   // Lo que ya escribieron a mano no se pisa: solo se completa lo vacío o lo que se había completado solo.
   async function changePlate(plate: string) {
@@ -286,12 +290,15 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
               value={current}
               onValue={setDraft}
               errors={shown}
-              valueLock={
-                locked && price !== null && draft.vehicleValue === price && (
+              valueLocked={valueLocked}
+              valueNote={
+                valueLocked ? (
                   <>
                     Es el valor de referencia de la patente.{" "}
-                    <button type="button" className="font-medium text-brand hover:underline" onClick={(e) => editCar(e.currentTarget, "vehicleValue")}>¿No coincide? editar</button>
+                    <button type="button" className="font-medium text-brand hover:underline" onClick={(e) => editCar(e.currentTarget, "vehicleValue")}>Proponer otro valor</button>
                   </>
+                ) : (
+                  valueToConfirm && <p className="rounded-control bg-warn-soft px-4 py-3 text-[15px] text-warn">Este valor queda pendiente de confirmación de Plata en Mano.</p>
                 )
               }
             />
@@ -353,10 +360,11 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
       {reviewing && (
         <Dialog wide title="¿Está todo bien?" onClose={() => setReviewing(false)}>
           <DialogForm submit="Enviar solicitud" onClose={() => setReviewing(false)} onSubmit={submit}>
-            {(wrongName || wrongVehicle || !vehicle.plate.trim()) && (
+            {(wrongName || wrongVehicle || valueToConfirm || !vehicle.plate.trim()) && (
               <ul className="mb-6 space-y-1.5 rounded-control bg-warn-soft px-4 py-3 text-[15px] text-warn">
                 {wrongName && <li>El CUIT figura a nombre de {person}, no de {client.name.trim()}.</li>}
                 {wrongVehicle && <li>La patente figura como {plated.brand} {plated.model} {plated.year}.</li>}
+                {valueToConfirm && <li>El valor del auto queda pendiente de confirmación.</li>}
                 {!vehicle.plate.trim() && <li>No cargaste la patente. Dejala vacía solo si es un 0 km.</li>}
               </ul>
             )}

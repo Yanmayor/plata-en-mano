@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import { usePlatform } from "@/components/platform-provider";
 import { Button } from "@/components/ui/button";
-import { Badge, Card } from "@/components/ui/display";
+import { Badge, Card, Facts } from "@/components/ui/display";
 import { Chips, Field, MoneyInput } from "@/components/ui/form";
-import { paymentOf, quote, repriced, tableFor } from "@/lib/domain/credit";
+import { ltvOf, paymentOf, quote, repriced, tableFor } from "@/lib/domain/credit";
 import type { BureauReport } from "@/lib/domain/types";
+import { valueFlagOf } from "@/lib/domain/value-check";
 import { cuit, cx, dateTime, money, percent, ratePercent, SYMBOL } from "@/lib/format";
 import type { OperationView } from "@/lib/selectors";
 import { LtvMeter } from "./funding";
@@ -82,6 +83,45 @@ export function BureauCard({ op }: { op: OperationView }) {
           </div>
         )
       )}
+    </Card>
+  );
+}
+
+/** Interno: qué valor puso la concesionaria contra el de referencia, y la decisión. */
+export function ValueCard({ op }: { op: OperationView }) {
+  const { data, me, api, run } = usePlatform();
+  const flag = valueFlagOf(data.events, op.id);
+  if (!flag) return null;
+  const { reference } = flag;
+  // Mientras está pendiente vale lo cargado ahora; después, lo que se había propuesto.
+  const proposed = op.valuePending ? op.vehicleValue : flag.proposed;
+  const difference = proposed - reference;
+  const sign = difference > 0 ? "+" : "-";
+  const cash = (value: number) => money(value, op.currency);
+  const canDecide = op.valuePending && (me.role === "admin" || op.advisorId === me.id);
+  const decide = (choice: "propuesto" | "referencia") => run(() => api.confirmValue(me.id, op.id, choice), "Valor del auto confirmado.");
+  return (
+    <Card title="Valor a controlar" action={<Badge tone={op.valuePending ? "warn" : "ok"}>{op.valuePending ? "A confirmar" : `Quedó en ${cash(op.vehicleValue)}`}</Badge>}>
+      <Facts
+        items={[
+          ["Referencia", cash(reference)],
+          ["Puso la concesionaria", cash(proposed)],
+          ["Diferencia", <span key="d" className={difference > 0 ? "text-bad" : undefined}>{sign}{cash(Math.abs(difference))} ({sign}{percent((Math.abs(difference) / reference) * 100)})</span>],
+          ["Se financia con la referencia", percent(ltvOf(op.amount, reference))],
+          ["Se financia con lo que puso", percent(ltvOf(op.amount, proposed))],
+          ["Comparación con el mercado", <span key="m" className="font-normal text-body">Todavía sin datos</span>],
+        ]}
+      />
+      {canDecide && (
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Button onClick={() => decide("referencia")}>Usar {cash(reference)}</Button>
+          <Button variant="outline" onClick={() => decide("propuesto")}>Aceptar {cash(proposed)}</Button>
+        </div>
+      )}
+      <p className="mt-5 text-sm text-body">
+        Esto lo ve solo Plata en Mano. {op.valuePending && "La concesionaria ve que está pendiente de confirmación."}
+        {op.valuePending && !canDecide && " Lo decide un admin o el asesor que tome la operación."}
+      </p>
     </Card>
   );
 }

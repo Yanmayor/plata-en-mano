@@ -17,3 +17,10 @@ export async function findVehicle(plate: string): Promise<FoundVehicle | null> {
   const found = vehicleByPlate(plate);
   return found && { ...found, value: vehiclePrice({ ...found, year: String(found.year) }) };
 }
+
+/** Contra qué se controla el valor cargado. Manda la patente: cambiar el modelo a mano no cambia la referencia. */
+export async function referenceValue(vehicle: Vehicle): Promise<number | null> {
+  // Si la consulta falla no se frena la solicitud: se compara contra marca, modelo y año.
+  const found = vehicle.plate ? await findVehicle(vehicle.plate).catch(() => null) : null;
+  return found?.value ?? vehiclePrice({ ...vehicle, year: String(vehicle.year) });
+}
