@@ -15,10 +15,17 @@ describe("control de la solicitud", () => {
     expect(errors({ plate: "abc 123" })).toEqual({});
   });
 
+  it("acepta DNI de 7 u 8 números", () => {
+    expect(errors({ cuit: "99.300.111" })).toEqual({});
+    expect(errors({ cuit: "9930011" })).toEqual({});
+  });
+
   it.each([
     [{ cuit: "20-99300111-4" }, "cuit"],
     [{ cuit: "2099300111" }, "cuit"],
     [{ cuit: "" }, "cuit"],
+    [{ cuit: "993001" }, "cuit"],
+    [{ cuit: "993001112" }, "cuit"],
     [{ plate: "AE12BC" }, "plate"],
     [{ email: "martin@example" }, "email"],
     [{ phone: "123" }, "phone"],

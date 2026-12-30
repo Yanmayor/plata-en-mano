@@ -43,7 +43,11 @@ export function elapsed(from: string, now: Date): string {
   return days === 1 ? "1 día" : `${days} días`;
 }
 
-export const cuit = (value: string) => value.replace(/^(\d{2})(\d{8})(\d)$/, "$1-$2-$3");
+const isDni = (value: string) => /^000\d{8}$/.test(value);
+/** El documento guardado, como se lee: 20-12345678-9 si es CUIT, 12.345.678 si es DNI. */
+export const cuit = (value: string) =>
+  isDni(value) ? String(Number(value)).replace(/\B(?=(\d{3})+$)/g, ".") : value.replace(/^(\d{2})(\d{8})(\d)$/, "$1-$2-$3");
+export const identityKind = (value: string) => (isDni(value) ? "DNI" : "CUIT");
 export const plate = (value: string | null) =>
   value ? value.replace(/^([A-Z]{2})(\d{3})([A-Z]{2})$/, "$1 $2 $3").replace(/^([A-Z]{3})(\d{3})$/, "$1 $2") : "Sin patentar";
 export const fileSize = (bytes: number) =>

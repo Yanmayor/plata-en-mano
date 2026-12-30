@@ -8,6 +8,8 @@ import { isValuePending, valueFlagOf } from "../domain/value-check";
 import type { Operation, RateTable } from "../domain/types";
 import { addMonths, toDay } from "../domain/dates";
 import { isValidCuit, isValidPlate } from "../domain/validation";
+import { professionOf } from "../domain/profession";
+import { cuit } from "../format";
 import { createPlatform, type NewOperation, type Platform } from "./platform";
 
 const NOW = new Date("2026-12-23T12:00:00");
@@ -310,6 +312,30 @@ describe("pedidos de la concesionaria", () => {
     expect((await history(op.id)).at(-1)).toBe("Cancelada por la concesionaria");
     await expect(api.takeOperation("u-ana", op.id)).rejects.toThrow("cerrada");
     await expect(api.editRequest("u-norte", op.id, edit(op, { amount: 5_000 }))).rejects.toThrow("ya no se puede");
+  });
+});
+
+describe("documento y profesión del cliente", () => {
+  const sendAs = (client: Partial<NewOperation["client"]>) => api.createOperation("u-norte", request({ client: { ...request().client, ...client } }));
+
+  it("acepta un DNI, y el mismo cliente vuelve a servir", async () => {
+    const first = await sendAs({ name: "Julia Prado", cuit: "99.111.222", email: "julia@example.com", profession: " Docente " });
+    expect(cuit((await ds.users.get(first.clientId))!.cuit!)).toBe("99.111.222");
+    expect(professionOf(await ds.events.list(), first.id)).toBe("Docente");
+    const second = await sendAs({ name: "prado, julia", cuit: "99111222", email: "julia@example.com" });
+    expect(second.clientId).toBe(first.clientId);
+    expect(professionOf(await ds.events.list(), second.id)).toBeNull();
+  });
+
+  it("reconoce por DNI a quien ya está con CUIT, pero no con otro nombre", async () => {
+    const lucia = (await ds.users.get("u-lucia"))!;
+    const dni = lucia.cuit!.slice(2, 10);
+    expect((await sendAs({ name: lucia.name, cuit: dni })).clientId).toBe("u-lucia");
+    await expect(sendAs({ name: "Juan Pérez", cuit: dni })).rejects.toThrow("otro nombre");
+  });
+
+  it("rechaza documentos mal cargados", async () => {
+    for (const cuit of ["993001", "993001112", "20-99300111-4"]) await expect(sendAs({ cuit })).rejects.toThrow("documento");
   });
 });
 

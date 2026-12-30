@@ -19,12 +19,12 @@ import { Dialog, DialogForm } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/form";
 import { useFreshForm } from "@/components/use-fresh-form";
 import { vehiclePrice } from "@/lib/data/autofill-example";
-import { findVehicle, type FoundVehicle } from "@/lib/data/vehicle-lookup";
+import { findVehicle, PLATE_AUTOFILL, type FoundVehicle } from "@/lib/data/vehicle-lookup";
 import { quote } from "@/lib/domain/credit";
 import { isOpen } from "@/lib/domain/pipeline";
 import type { Currency } from "@/lib/domain/types";
 import { requestErrors, sameName, sameVehicle, type RequestDraft, type RequestErrors } from "@/lib/domain/request-check";
-import { isValidCuit, isValidPlate, normalizeCuit, normalizePlate } from "@/lib/domain/validation";
+import { isValidDni, isValidIdentity, isValidPlate, normalizeCuit, normalizePlate, samePerson, storedIdentity } from "@/lib/domain/validation";
 import { cuit as showCuit, exactMoney, longDate, money, percent, plate as showPlate } from "@/lib/format";
 import { CLIENT_TYPES } from "@/lib/roles";
 import { operationsFor, vehicleName, type OperationView } from "@/lib/selectors";
@@ -108,8 +108,8 @@ function Matched({ text, check, onEdit }: { text: string; check: string; onEdit(
 
 type Lookup = { status: "nada" | "buscando" | "desconocida" | "falla" } | { status: "encontrada"; found: FoundVehicle };
 
-/** El valor que da la patente vale mientras sea el mismo auto. */
-const referenceOf = (vehicle: VehicleDraft, found: FoundVehicle | null) => (found && sameVehicle(vehicle, found) ? found.value : vehiclePrice(vehicle));
+/** El valor que se sugiere: el de la patente vale mientras sea el mismo auto. null: se carga a mano. */
+const referenceOf = (vehicle: VehicleDraft, found: FoundVehicle | null) => (!PLATE_AUTOFILL ? null : found && sameVehicle(vehicle, found) ? found.value : vehiclePrice(vehicle));
 
 const START: QuoteDraft = { type: "compra", currency: "USD", amount: null, vehicleValue: null, term: 12, clientType: "particular" };
 
@@ -127,12 +127,14 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
   const [lookup, setLookup] = useState<Lookup>({ status: "nada" });
   const [editingCar, setEditingCar] = useState(false);
   const [editingValue, setEditingValue] = useState(false);
+  // Con la carga a mano la patente no completa nada: solo sirve para saber si el valor queda a confirmar.
+  const [plateValue, setPlateValue] = useState<number | null>(null);
   const lastSearch = useRef(0);
   const [person, setPerson] = useState<string | null>(null);
   const [nameSearch, setNameSearch] = useState<"nada" | "buscando" | "encontrado" | "desconocido" | "falla">("nada");
   const lastName = useRef(0);
   const [editingName, setEditingName] = useState(false);
-  const [client, setClient] = useState({ name: "", cuit: "", email: "", phone: "" });
+  const [client, setClient] = useState({ name: "", cuit: "", email: "", phone: "", profession: "" });
   // Un error se muestra al salir del campo. Los vacíos, recién al querer enviar.
   const [touched, setTouched] = useState<string[]>([]);
   const [attempted, setAttempted] = useState(false);
@@ -155,7 +157,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
 
   const request: RequestDraft = { ...vehicle, ...client, amount: draft.amount, vehicleValue: draft.vehicleValue, term };
   // El servidor hace el mismo control al recibirla: acá solo se avisa.
-  const reference = plated?.value ?? vehiclePrice(vehicle);
+  const reference = plated?.value ?? plateValue ?? vehiclePrice(vehicle);
   const valueToConfirm = !searching && reference !== null && !!draft.vehicleValue && draft.vehicleValue !== reference;
   const errors = requestErrors(request, data.now);
   if (result.status === "excede") errors.amount = `Para este auto financiamos hasta ${money(result.maxAmount, currency)}.`;
@@ -207,6 +209,12 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
     if (filled && price !== null) setDraft((d) => (d.vehicleValue === price ? { ...d, vehicleValue: null } : d));
 
     const search = ++lastSearch.current;
+    if (!PLATE_AUTOFILL) {
+      setPlateValue(null);
+      const found = isValidPlate(plate) ? await findVehicle(normalizePlate(plate)).catch(() => null) : null;
+      if (search === lastSearch.current) setPlateValue(found?.value ?? null);
+      return;
+    }
     if (!isValidPlate(plate)) return setLookup({ status: "nada" });
     setLookup({ status: "buscando" });
     const answer = await findVehicle(normalizePlate(plate)).then<Lookup, Lookup>(
@@ -252,12 +260,15 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
     setEditingName(false);
 
     const search = ++lastName.current;
-    if (!isValidCuit(cuit)) return setNameSearch("nada");
-    setNameSearch("buscando");
-    const answer = await findClientName(cuit).catch(() => ({ ok: false as const }));
+    if (!isValidIdentity(cuit)) return setNameSearch("nada");
+    const known = data.users.find((u) => u.cuit && samePerson(u.cuit, storedIdentity(cuit)))?.name ?? null;
+    // Con el DNI no se consulta afuera: solo se reconoce a quien ya es cliente.
+    if (!isValidDni(cuit)) setNameSearch("buscando");
+    const answer = isValidDni(cuit) ? { ok: true as const, value: null } : await findClientName(cuit).catch(() => ({ ok: false as const }));
     // Si mientras tanto cambiaron el CUIT, esta respuesta ya no sirve.
     if (search !== lastName.current) return;
-    const found = (answer.ok && answer.value) || data.users.find((u) => u.cuit === normalizeCuit(cuit))?.name || null;
+    const found = (answer.ok && answer.value) || known;
+    if (!found && isValidDni(cuit)) return setNameSearch("nada");
     setNameSearch(found ? "encontrado" : answer.ok ? "desconocido" : "falla");
     if (!found) return;
     setPerson(found);
@@ -323,7 +334,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
             onEdit={(from) => reopen(from, "auto")}
             onDone={finish}
           >
-            <PlateSearch value={vehicle.plate} onValue={changePlate} error={shown.plate} searching={searching} />
+            <PlateSearch value={vehicle.plate} onValue={changePlate} error={shown.plate} searching={searching} hint={PLATE_AUTOFILL ? "Completamos el auto y su valor por vos. Dejala vacía si es un 0 km." : "Dejala vacía si es un 0 km."} />
             <div aria-live="polite">
               {searching && <p className="mt-3 text-[15px] text-body">Buscando la patente…</p>}
               {(lookup.status === "desconocida" || lookup.status === "falla") && (
@@ -377,7 +388,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                   <button type="button" className="font-medium text-brand hover:underline" onClick={() => { setEditingValue(false); setDraft({ ...draft, vehicleValue: price }); }}>Usar este valor</button>
                 </p>
               )}
-              {price === null && vehicleDone && !searching && !draft.vehicleValue && (
+              {PLATE_AUTOFILL && price === null && vehicleDone && !searching && !draft.vehicleValue && (
                 <p className="mt-3 text-[15px] text-body">No tenemos un valor de referencia para este auto. Cargalo vos.</p>
               )}
             </div>
@@ -385,7 +396,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
           <FormSection
             name="cliente"
             title="Cliente"
-            summary={`${client.name.trim()} · ${showCuit(normalizeCuit(client.cuit))}`}
+            summary={`${client.name.trim()} · ${showCuit(storedIdentity(client.cuit))}`}
             done={clientDone}
             open={active === "cliente"}
             onEdit={(from) => reopen(from, "cliente")}
@@ -395,7 +406,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
             <div aria-live="polite">
               {person && wrongName ? (
                 <Mismatch action="Usar este nombre" onUse={() => { setEditingName(false); setClient({ ...client, name: person }); }}>
-                  Ese CUIT figura a nombre de <strong className="font-medium">{person}</strong> y no coincide con el nombre que escribiste.
+                  Ese {isValidDni(client.cuit) ? "DNI" : "CUIT"} figura a nombre de <strong className="font-medium">{person}</strong> y no coincide con el nombre que escribiste.
                 </Mismatch>
               ) : nameLocked ? (
                 <Matched text={client.name} check="coincide con el CUIT" onEdit={editName} />
@@ -424,6 +435,9 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
               </Field>
               <Field label="Celular" error={shown.phone}>
                 <Input name="phone" aria-invalid={!!shown.phone} type="tel" value={client.phone} onChange={(e) => setClient({ ...client, phone: e.target.value })} />
+              </Field>
+              <Field label="Profesión (opcional)" className="sm:col-span-2">
+                <Input name="profession" maxLength={80} value={client.profession} onChange={(e) => setClient({ ...client, profession: e.target.value })} placeholder="Docente, comerciante…" />
               </Field>
             </div>
           </FormSection>
@@ -465,7 +479,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
           <DialogForm submit="Enviar solicitud" onClose={() => setReviewing(false)} onSubmit={submit}>
             {(wrongName || wrongVehicle || valueToConfirm || !vehicle.plate.trim()) && (
               <ul className="mb-6 space-y-1.5 rounded-control bg-warn-soft px-4 py-3 text-[15px] text-warn">
-                {wrongName && <li>El CUIT figura a nombre de {person}, no de {client.name.trim()}.</li>}
+                {wrongName && <li>El {isValidDni(client.cuit) ? "DNI" : "CUIT"} figura a nombre de {person}, no de {client.name.trim()}.</li>}
                 {wrongVehicle && <li>La patente figura como {plated.brand} {plated.model} {plated.year}.</li>}
                 {valueToConfirm && <li>El valor del auto queda pendiente de confirmación.</li>}
                 {!vehicle.plate.trim() && <li>No cargaste la patente. Dejala vacía solo si es un 0 km.</li>}
@@ -480,9 +494,10 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                 ["Anticipo del cliente", money(result.downPayment, currency)],
                 ["Cuotas", `${term} de ${exactMoney(result.installment, currency)}`],
                 ["Cliente", client.name.trim()],
-                ["CUIT o CUIL", showCuit(normalizeCuit(client.cuit))],
+                [isValidDni(client.cuit) ? "DNI" : "CUIT o CUIL", showCuit(storedIdentity(client.cuit))],
                 ["Email", client.email.trim()],
                 ["Celular", client.phone.trim()],
+                ["Profesión", client.profession.trim() || "Sin cargar"],
                 ["Tipo de cliente", CLIENT_TYPES[draft.clientType]],
               ].map(([label, value]) => (
                 <div key={label}>

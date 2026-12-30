@@ -1,6 +1,8 @@
 import type { DataSource, Upload } from "../data/source";
 import { SETTINGS_ID } from "../data/source";
 import { referenceValue } from "../data/vehicle-lookup";
+import { professionMessage } from "../domain/profession";
+import { sameName } from "../domain/request-check";
 import { chargesOf, quote, repriced, tableFor } from "../domain/credit";
 import { argentinaDay } from "../domain/dates";
 import { acceptsChanges, CANCELLED_BY, CHANGE_REQUESTED, isCancelled, isPending, sentByDealer, type RequestEdit } from "../domain/dealer-request";
@@ -23,6 +25,10 @@ import type {
 import { flagMessage, isValuePending, VALUE_PENDING, VALUE_SETTLED, valueFlagOf } from "../domain/value-check";
 import {
   isValidCuit,
+  isValidDni,
+  isValidIdentity,
+  samePerson,
+  storedIdentity,
   isValidEmail,
   isValidPhone,
   isValidPlate,
@@ -61,7 +67,8 @@ export interface NewOperation {
   clientType: ClientType;
   vehicle: Vehicle;
   dealerId: string | null;
-  client: { name: string; cuit: string; email: string; phone: string };
+  /** `cuit` también puede ser un DNI. */
+  client: { name: string; cuit: string; email: string; phone: string; profession?: string };
   files?: Partial<Record<DocumentKind, Upload>>;
 }
 
@@ -248,8 +255,10 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       checkAmounts(input, settings);
       const vehicle = checkVehicle(input.vehicle, input.type === "garantia");
       const contact = checkContact(input.client);
-      const cuit = normalizeCuit(input.client.cuit);
-      ensure(isValidCuit(cuit), "El CUIT no es válido. Revisá los 11 números.");
+      ensure(isValidIdentity(input.client.cuit), "El documento no es válido. Revisá los números del DNI, CUIT o CUIL.");
+      const cuit = storedIdentity(input.client.cuit);
+      const profession = input.client.profession?.trim() ?? "";
+      ensure(profession.length <= 80, "La profesión puede tener hasta 80 letras.");
       const files = Object.entries(input.files ?? {}) as [DocumentKind, Upload][];
       files.forEach(([, file]) => checkFile(file));
 
@@ -267,8 +276,11 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
 
       let clientId = actor.id;
       if (isDealer) {
-        const existing = (await ds.users.list()).find((u) => u.cuit === cuit);
+        const existing = (await ds.users.list()).find((u) => u.cuit && samePerson(u.cuit, cuit));
         if (existing) {
+          // El CUIT trae el nombre y ya se comparó en la pantalla. Con un DNI no hay con qué: se controla acá.
+          const byDni = existing.cuit !== cuit || isValidDni(input.client.cuit);
+          ensure(!byDni || sameName(contact.name, existing.name), "Ese DNI ya está cargado con otro nombre. Revisalo o poné el CUIT.");
           ensure(existing.role === "cliente" && existing.active, "Ese CUIT no puede pedir un crédito. Contactá a un asesor.");
           clientId = existing.id;
         } else {
@@ -325,6 +337,7 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       });
       await Promise.all([
         log(op.id, actor.id, "Solicitud recibida", { status: "en_revision" }),
+        ...(profession ? [log(op.id, actor.id, professionMessage(profession))] : []),
         ...documentKindsFor(op.type).map((kind) => {
           const file = stored.get(kind);
           return ds.documents.create({
@@ -600,8 +613,8 @@ export function createPlatform(ds: DataSource, clock: () => Date = () => new Dat
       await actorOf(actorId, "admin");
       const contact = checkContact(input);
       const isClient = input.role === "cliente";
-      const cuit = isClient && input.cuit ? normalizeCuit(input.cuit) : null;
-      ensure(!isClient || (cuit && isValidCuit(cuit)), "El CUIT no es válido. Revisá los 11 números.");
+      const cuit = isClient && input.cuit ? storedIdentity(input.cuit) : null;
+      ensure(!isClient || (input.cuit && isValidIdentity(input.cuit)), "El documento no es válido. Revisá los números del DNI, CUIT o CUIL.");
       ensure(input.role !== "concesionaria" || input.dealerId, "Elegí a qué concesionaria pertenece.");
       await checkUnique({ email: contact.email, cuit }, id);
       const row = {

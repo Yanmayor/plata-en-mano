@@ -1,5 +1,5 @@
 import type { Vehicle } from "./types";
-import { isValidCuit, isValidEmail, isValidPhone, isValidPlate, normalizeCuit } from "./validation";
+import { isValidCuit, isValidEmail, isValidIdentity, isValidPhone, isValidPlate, normalizeCuit } from "./validation";
 
 export interface RequestDraft {
   brand: string;
@@ -32,9 +32,9 @@ export function requestErrors(draft: RequestDraft, now: Date): RequestErrors {
   if (!draft.vehicleValue) errors.vehicleValue = "Completá el valor del auto.";
   if (!draft.term) errors.term = "Elegí un plazo.";
   if (draft.name.trim().length < 3) errors.name = "Completá el nombre.";
-  if (!digits) errors.cuit = "Completá el CUIT o CUIL.";
-  else if (digits !== 11) errors.cuit = `CUIT inválido: tiene que tener 11 números y tiene ${digits}.`;
-  else if (!isValidCuit(draft.cuit)) errors.cuit = "CUIT inválido: hay un número mal.";
+  if (!digits) errors.cuit = "Completá el DNI, CUIT o CUIL.";
+  else if (digits === 11 && !isValidCuit(draft.cuit)) errors.cuit = "CUIT inválido: hay un número mal.";
+  else if (!isValidIdentity(draft.cuit)) errors.cuit = `El DNI tiene 7 u 8 números y el CUIT, 11. Pusiste ${digits}.`;
   if (!draft.email.trim()) errors.email = "Completá el email.";
   else if (!isValidEmail(draft.email)) errors.email = "Email inválido. Ejemplo: nombre@correo.com.";
   if (!draft.phone.trim()) errors.phone = "Completá el celular.";

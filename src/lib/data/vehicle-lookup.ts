@@ -1,6 +1,12 @@
 import type { Vehicle } from "../domain/types";
 import { vehicleByPlate, vehiclePrice } from "./autofill-example";
 
+/**
+ * Si la patente completa el auto y su valor. Hoy se cargan a mano. Para volver a completarlos,
+ * conectar la API en findVehicle y pasar esto a true: la pantalla ya está preparada.
+ */
+export const PLATE_AUTOFILL: boolean = false;
+
 export interface FoundVehicle extends Pick<Vehicle, "brand" | "model" | "year"> {
   /** Valor de referencia en dólares. null: la fuente no lo tiene. */
   value: number | null;

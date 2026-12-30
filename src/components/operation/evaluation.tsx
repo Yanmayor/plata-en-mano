@@ -8,7 +8,7 @@ import { Chips, Field, MoneyInput } from "@/components/ui/form";
 import { ltvOf, paymentOf, quote, repriced, tableFor } from "@/lib/domain/credit";
 import type { BureauReport } from "@/lib/domain/types";
 import { valueFlagOf } from "@/lib/domain/value-check";
-import { cuit, cx, dateTime, money, percent, ratePercent, SYMBOL } from "@/lib/format";
+import { cuit, identityKind, cx, dateTime, money, percent, ratePercent, SYMBOL } from "@/lib/format";
 import type { OperationView } from "@/lib/selectors";
 import { LtvMeter } from "./funding";
 
@@ -34,7 +34,7 @@ export function BureauCard({ op }: { op: OperationView }) {
     <Card title="Situación en el BCRA" action={<Badge tone="idle">Datos simulados</Badge>}>
       {!checked ? (
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <p className="text-body">CUIT {cuit(document)}. Todavía no se consultó.</p>
+          <p className="text-body">{identityKind(document)} {cuit(document)}. Todavía no se consultó.</p>
           {op.advisorId === me.id && (
             <Button variant="outline" onClick={() => run(() => api.checkBureau(me.id, op.id))}>Consultar por CUIT</Button>
           )}
@@ -47,7 +47,7 @@ export function BureauCard({ op }: { op: OperationView }) {
                 {report.worstSituation > 0 && `Situación ${report.worstSituation}: `}
                 {SITUATIONS[report.worstSituation]}
               </Badge>
-              <p className="text-sm text-body">CUIT {cuit(document)} · consultado {dateTime(op.bureauCheckedAt!)}</p>
+              <p className="text-sm text-body">{identityKind(document)} {cuit(document)} · consultado {dateTime(op.bureauCheckedAt!)}</p>
             </div>
             {report.debts.length > 0 && (
               <table className="w-full text-left text-[15px]">

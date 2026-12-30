@@ -9,7 +9,7 @@ export function CuitSearch({ value, onValue, error, searching }: { value: string
   return (
     <div>
       <label htmlFor={id} className="mb-2 flex items-center gap-2 font-medium">
-        <Zap className="size-5 shrink-0 text-brand" aria-hidden /> CUIT o CUIL
+        <Zap className="size-5 shrink-0 text-brand" aria-hidden /> DNI, CUIT o CUIL
       </label>
       <span className="relative block">
         <Icon className={cx("pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-body", searching && "animate-spin")} aria-hidden />
@@ -27,7 +27,7 @@ export function CuitSearch({ value, onValue, error, searching }: { value: string
         />
       </span>
       <span id={`${id}-hint`} className={cx("mt-2 block text-[13px]", error ? "font-medium text-bad" : "text-body")}>
-        {error ?? "Completamos el nombre por vos."}
+        {error ?? "Con el CUIT completamos el nombre por vos."}
       </span>
     </div>
   );

@@ -3,7 +3,7 @@ import { useId } from "react";
 import { cx } from "@/lib/format";
 
 /** La patente como primer dato: de ella sale todo lo demás. */
-export function PlateSearch({ value, onValue, error, searching }: { value: string; onValue(plate: string): void; error?: string; searching: boolean }) {
+export function PlateSearch({ value, onValue, error, searching, hint }: { value: string; onValue(plate: string): void; error?: string; searching: boolean; hint: string }) {
   const id = useId();
   return (
     <div>
@@ -30,7 +30,7 @@ export function PlateSearch({ value, onValue, error, searching }: { value: strin
         />
       </span>
       <span id={`${id}-hint`} className={cx("mt-2 block text-[13px]", error ? "font-medium text-bad" : "text-body")}>
-        {error ?? "Completamos el auto y su valor por vos. Dejala vacía si es un 0 km."}
+        {error ?? hint}
       </span>
     </div>
   );

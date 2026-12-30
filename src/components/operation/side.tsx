@@ -8,16 +8,18 @@ import { Card, Facts } from "@/components/ui/display";
 import { Dialog, DialogForm } from "@/components/ui/dialog";
 import { Field, MoneyInput } from "@/components/ui/form";
 import { acceptsChanges, sentByDealer } from "@/lib/domain/dealer-request";
+import { professionOf } from "@/lib/domain/profession";
 import type { Operation } from "@/lib/domain/types";
 import { cx, dateTime, mailto, money, plate, SYMBOL, whatsapp } from "@/lib/format";
 import type { OperationView } from "@/lib/selectors";
 import { toVehicle, VehicleFields } from "./vehicle-fields";
 
-export function Contact({ role, name, phone, email, op }: { role: string; name: string; phone: string; email: string; op: Pick<Operation, "code"> }) {
+export function Contact({ role, name, detail, phone, email, op }: { role: string; name: string; detail?: string | null; phone: string; email: string; op: Pick<Operation, "code"> }) {
   return (
     <div className="py-5 first:pt-0 last:pb-0">
       <p className="text-sm text-body">{role}</p>
       <p className="font-medium">{name}</p>
+      {detail && <p className="text-sm">{detail}</p>}
       <p className="mt-1 text-sm wrap-anywhere text-body">{phone}<br />{email}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <ButtonAnchor size="sm" variant="outline" aria-label={`Escribir a ${name} por WhatsApp`} href={whatsapp(phone, `Hola, te escribo por la operación ${op.code} de Plata en Mano.`)}>
@@ -44,7 +46,7 @@ export function Contacts({ op }: { op: OperationView }) {
           ) : (
             <Contact role="Todavía sin asesor asignado" name="Plata en Mano" phone={settings.companyPhone} email={settings.companyEmail} op={op} />
           ))}
-        {staff && <Contact role="Cliente" name={op.client.name} phone={op.client.phone} email={op.client.email} op={op} />}
+        {staff && <Contact role="Cliente" name={op.client.name} detail={professionOf(data.events, op.id)} phone={op.client.phone} email={op.client.email} op={op} />}
         {op.dealer && me.role !== "concesionaria" && <Contact role="Concesionaria" name={op.dealer.name} phone={op.dealer.phone} email={op.dealer.email} op={op} />}
       </div>
     </Card>
