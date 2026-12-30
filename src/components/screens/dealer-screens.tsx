@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useRef, useState, type ReactNode } from "react";
 import { findClientName } from "@/app/(plataforma)/actions";
+import { CuitSearch } from "@/components/operation/cuit-search";
 import { FundingSplit } from "@/components/operation/funding";
 import { OperationsList } from "@/components/operation/operations-list";
 import { QuoteFields, VehicleValueField } from "@/components/operation/quote-fields";
@@ -130,6 +131,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
   const [person, setPerson] = useState<string | null>(null);
   const [nameSearch, setNameSearch] = useState<"nada" | "buscando" | "encontrado" | "desconocido" | "falla">("nada");
   const lastName = useRef(0);
+  const [editingName, setEditingName] = useState(false);
   const [client, setClient] = useState({ name: "", cuit: "", email: "", phone: "" });
   // Un error se muestra al salir del campo. Los vacíos, recién al querer enviar.
   const [touched, setTouched] = useState<string[]>([]);
@@ -159,6 +161,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
   ) as RequestErrors;
   const pending = Object.keys(errors).length;
   const wrongName = !!person && client.name.trim().length >= 3 && !sameName(client.name, person);
+  const nameLocked = !!person && client.name === person && !editingName;
   const wrongVehicle = !!plated && !sameVehicle(vehicle, plated);
   // En gris mientras sea lo que trajo la patente y nadie haya pedido editarlo.
   const locked = searching || (!!plated && !wrongVehicle && !editingCar);
@@ -202,11 +205,16 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
     setEditingCar(true);
     from.closest("form")?.querySelector<HTMLInputElement>(`input[name="${field}"]`)?.focus();
   }
+  function editName(from: HTMLElement) {
+    setEditingName(true);
+    from.closest("form")?.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
+  }
   async function changeCuit(cuit: string) {
     if (normalizeCuit(cuit) === normalizeCuit(client.cuit)) return setClient({ ...client, cuit });
     // Con otro CUIT, el nombre que se había completado solo ya no corresponde.
     setClient({ ...client, cuit, name: client.name === person ? "" : client.name });
     setPerson(null);
+    setEditingName(false);
 
     const search = ++lastName.current;
     if (!isValidCuit(cuit)) return setNameSearch("nada");
@@ -240,7 +248,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
 
   return (
     <>
-      <PageHeader title="Nueva solicitud">Cargá el auto y los datos de tu cliente. Al instante ves cuánto financia Plata en Mano y cuánto queda de anticipo.</PageHeader>
+      <PageHeader title="Nueva solicitud">Cargá el auto y los datos de tu cliente y cotizá al instante.</PageHeader>
       <form
         noValidate
         onSubmit={(event) => {
@@ -254,7 +262,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
         className="grid items-start gap-6 lg:grid-cols-[1fr_400px]"
       >
         <div className="space-y-6">
-          <Card title="El auto">
+          <Card title="Auto">
             <PlateSearch value={vehicle.plate} onValue={changePlate} error={shown.plate} searching={searching} />
             <div aria-live="polite">
               {searching && <p className="mt-5 text-[15px] text-body">Buscando la patente…</p>}
@@ -287,6 +295,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
             )}
             <div className="mt-6">
               <VehicleValueField
+                label="Valor del vehículo"
                 value={current}
                 onValue={setDraft}
                 error={shown.vehicleValue}
@@ -315,24 +324,11 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
               )}
             </div>
           </Card>
-          <Card title="El cliente">
-            <div className="grid gap-5 sm:grid-cols-2">
-              <Field label="CUIT o CUIL" error={shown.cuit}>
-                <Input name="cuit" aria-invalid={!!shown.cuit} inputMode="numeric" value={client.cuit} onChange={(e) => changeCuit(e.target.value)} placeholder="20-12345678-9" />
-              </Field>
-              <Field label="Nombre completo o razón social" error={shown.name}>
-                <Input name="name" aria-invalid={!!shown.name} value={client.name} onChange={(e) => setClient({ ...client, name: e.target.value })} />
-              </Field>
-              <Field label="Email" error={shown.email}>
-                <Input name="email" aria-invalid={!!shown.email} type="email" value={client.email} onChange={(e) => setClient({ ...client, email: e.target.value })} />
-              </Field>
-              <Field label="Celular" error={shown.phone}>
-                <Input name="phone" aria-invalid={!!shown.phone} type="tel" value={client.phone} onChange={(e) => setClient({ ...client, phone: e.target.value })} />
-              </Field>
-            </div>
+          <Card title="Cliente">
+            <CuitSearch value={client.cuit} onValue={changeCuit} error={shown.cuit} searching={nameSearch === "buscando"} />
             <div aria-live="polite">
               {person && wrongName ? (
-                <Mismatch action="Usar este nombre" onUse={() => setClient({ ...client, name: person })}>
+                <Mismatch action="Usar este nombre" onUse={() => { setEditingName(false); setClient({ ...client, name: person }); }}>
                   Ese CUIT figura a nombre de <strong className="font-medium">{person}</strong> y no coincide con el nombre que escribiste.
                 </Mismatch>
               ) : person ? (
@@ -349,8 +345,26 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                 )
               )}
             </div>
+            <div className="mt-6">
+              <Field label="Nombre completo o razón social" error={shown.name}>
+                <Input name="name" readOnly={nameLocked} aria-readonly={nameLocked} aria-invalid={!!shown.name} value={client.name} onChange={(e) => setClient({ ...client, name: e.target.value })} />
+              </Field>
+              {nameLocked && (
+                <button type="button" className="mt-2.5 text-[13px] font-medium text-brand hover:underline" onClick={(e) => editName(e.currentTarget)}>
+                  ¿No coincide? editar
+                </button>
+              )}
+            </div>
+            <div className="mt-6 grid gap-5 sm:grid-cols-2">
+              <Field label="Email" error={shown.email}>
+                <Input name="email" aria-invalid={!!shown.email} type="email" value={client.email} onChange={(e) => setClient({ ...client, email: e.target.value })} />
+              </Field>
+              <Field label="Celular" error={shown.phone}>
+                <Input name="phone" aria-invalid={!!shown.phone} type="tel" value={client.phone} onChange={(e) => setClient({ ...client, phone: e.target.value })} />
+              </Field>
+            </div>
           </Card>
-          <Card title="El crédito"><QuoteFields value={current} onValue={setDraft} errors={shown} valueElsewhere /></Card>
+          <Card title="Crédito"><QuoteFields value={current} onValue={setDraft} errors={shown} valueElsewhere /></Card>
         </div>
         <Card title="Cómo se paga el auto" className="lg:sticky lg:top-24">
           <div aria-live="polite">

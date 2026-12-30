@@ -9,7 +9,7 @@ export function PlateSearch({ value, onValue, error, searching }: { value: strin
   return (
     <div>
       <label htmlFor={id} className="mb-3 flex items-center gap-2 text-lg font-medium tracking-tight">
-        <Zap className="size-5 shrink-0 text-brand" aria-hidden /> Empezá por acá: poné la patente
+        <Zap className="size-5 shrink-0 text-brand" aria-hidden /> Poné la patente
       </label>
       <span className="relative block">
         <Icon className={cx("pointer-events-none absolute top-1/2 left-5 size-6 -translate-y-1/2 text-body", searching && "animate-spin")} aria-hidden />
