@@ -351,6 +351,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                 onValue={setDraft}
                 error={shown.vehicleValue}
                 locked={valueLocked}
+                centered
                 note={
                   valueLocked ? (
                       <>
@@ -436,7 +437,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                   {result.openingFee + result.installmentFee > 0 && <p className="mt-2 text-sm text-body">La cuota ya incluye los gastos.</p>}
                   {result.status === "evaluacion" && (
                     <p className="mt-4 rounded-control bg-warn-soft px-4 py-3 text-sm text-warn">
-                      Supera el {percent(settings.autoLtv)} del valor del auto. Lo tiene que evaluar un asesor y puede aprobar un monto menor.
+                      Supera el {percent(settings.autoLtv)} del valor del auto. Lo tiene que evaluar un asesor.
                     </p>
                   )}
                 </>

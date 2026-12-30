@@ -10,7 +10,7 @@ export function PlateSearch({ value, onValue, error, searching }: { value: strin
       <label htmlFor={id} className="mb-3 flex items-center gap-2 text-lg font-medium tracking-tight">
         <Zap className="size-5 shrink-0 text-brand" aria-hidden /> Poné la patente
       </label>
-      <span className="relative block w-56 max-w-full">
+      <span className="relative block">
         {searching && (
           <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center">
             <LoaderCircle className="size-5 animate-spin text-body" aria-hidden />

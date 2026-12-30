@@ -41,21 +41,34 @@ export function MoneyInput({
   value,
   onValue,
   prefix,
+  centered = false,
   ...props
 }: Omit<ComponentProps<"input">, "value" | "onChange" | "prefix"> & {
   value: number | null;
   onValue(value: number | null): void;
   prefix: string;
+  /** Moneda y número juntos, en el centro del campo. */
+  centered?: boolean;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   return (
     <span className="relative block">
-      <span className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-[15px] text-body">{prefix}</span>
+      <span className={cx("pointer-events-none absolute inset-y-0 flex items-center text-[15px] text-body", centered ? "inset-x-0 justify-center" : "left-4")} aria-hidden={centered || undefined}>
+        {centered ? (
+          <>
+            <span className="w-11 shrink-0">{prefix}</span>
+            {/* Copia invisible del número: deja la moneda pegada a él, tenga las cifras que tenga. */}
+            <span className="tnum invisible text-lg">{value === null ? props.placeholder : number(value)}</span>
+          </>
+        ) : (
+          prefix
+        )}
+      </span>
       <input
         ref={ref}
         inputMode="numeric"
         autoComplete="off"
-        className={cx(CONTROL, "tnum h-14 text-lg", prefix.length > 1 ? "pl-15" : "pl-10")}
+        className={cx(CONTROL, "tnum h-14 text-lg", centered ? "pr-0 pl-11 text-center" : prefix.length > 1 ? "pl-15" : "pl-10")}
         value={value === null ? "" : number(value)}
         onChange={(event) => {
           const input = event.target;

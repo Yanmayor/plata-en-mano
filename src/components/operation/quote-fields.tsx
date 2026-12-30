@@ -15,12 +15,13 @@ const EXAMPLES: Record<Currency, [string, string]> = {
 const CURRENCY_LABEL: Record<Currency, string> = { ARS: "Pesos (ARS)", USD: "Dólares (USD)" };
 
 /** El valor del auto. `locked`: en gris, porque ya lo completó la patente. `note` va debajo. */
-export function VehicleValueField({ label, value, onValue, error, locked = false, note }: { label?: string; value: QuoteDraft; onValue(value: QuoteDraft): void; error?: string; locked?: boolean; note?: ReactNode }) {
+export function VehicleValueField({ label, value, onValue, error, locked = false, centered, note }: { label?: string; value: QuoteDraft; onValue(value: QuoteDraft): void; error?: string; locked?: boolean; centered?: boolean; note?: ReactNode }) {
   return (
     <>
       <Field label={label ?? (value.type === "compra" ? "Valor del vehículo a comprar" : "Valor de tu vehículo (garantía)")} error={error}>
         <MoneyInput
           name="vehicleValue"
+          centered={centered}
           readOnly={locked}
           aria-readonly={locked}
           aria-invalid={!!error}
