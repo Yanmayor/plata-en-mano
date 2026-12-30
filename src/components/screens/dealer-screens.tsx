@@ -261,11 +261,16 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
     setNameSearch(found ? "encontrado" : answer.ok ? "desconocido" : "falla");
     if (!found) return;
     setPerson(found);
-    setClient((c) => (c.name.trim() ? c : { ...c, name: found }));
+    setClient((c) => (!c.name.trim() || sameName(c.name, found) ? { ...c, name: found } : c));
+  }
+  /** "mARTIN qUIROGA" coincide con el CUIT: queda escrito como figura ahí. */
+  function tidyName() {
+    if (person && sameName(client.name, person)) setClient({ ...client, name: person });
   }
 
   function review(form: HTMLFormElement) {
     setAttempted(true);
+    tidyName();
     if (!pending) return setReviewing(true);
     // Lleva al primero que haya que corregir, en el orden de la pantalla.
     [...form.querySelectorAll<HTMLInputElement>("input[name]")].find((input) => input.name in errors)?.focus();
@@ -292,6 +297,7 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
         }}
         onBlur={(event) => {
           const name = event.target instanceof HTMLInputElement ? event.target.name : "";
+          if (name === "name") tidyName();
           if (name in request && !touched.includes(name)) setTouched([...touched, name]);
         }}
         // Al hacer clic se espera a que termine: si la sección de arriba se cierra antes, el clic cae en otro lado.
@@ -393,10 +399,10 @@ function DealerRequestForm({ onSent }: { onSent(): void }) {
                 </Mismatch>
               ) : nameLocked ? (
                 <Matched text={client.name} check="coincide con el CUIT" onEdit={editName} />
-              ) : person && client.name !== person ? (
+              ) : person ? (
                 <p className="mt-3 rounded-control bg-ok-soft px-4 py-2.5 text-[15px] text-ok">Cliente: <strong className="font-medium">{person}</strong></p>
               ) : (
-                !person && nameSearch !== "nada" && (
+                nameSearch !== "nada" && (
                   <p className="mt-3 text-[15px] text-body">
                     {nameSearch === "buscando"
                       ? "Buscando el nombre…"
